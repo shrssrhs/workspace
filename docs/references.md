@@ -1,7 +1,27 @@
-# Изученные материалы
+# References
 
-- [Dropset](https://getdropset.app/) — таймер и компактная запись действий. Иллюстрация главной строится программно в Canvas.
-- LM Studio: [REST v0](https://lmstudio.ai/docs/developer/rest/endpoints), [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) — различие `/api/v0/models` и `/v1/chat/completions`.
-- Ollama: [локальные модели](https://docs.ollama.com/api/tags), [загруженные модели](https://docs.ollama.com/api/ps), [чат](https://docs.ollama.com/api/chat).
-- Потоковые интерфейсы: [OpenAI](https://platform.openai.com/docs/guides/streaming-responses), [Anthropic](https://docs.anthropic.com/en/api/messages-streaming), [OpenRouter](https://openrouter.ai/docs/api-reference/streaming). Каталог цен в проекте справочный, не подтверждён этими страницами.
-- Daytona: [аутентификация](https://www.daytona.io/docs/en/authentication.md), [контейнеры, VM, TTL и остановка](https://www.daytona.io/docs/en/sandboxes.md), [API](https://www.daytona.io/docs/en/api/), [выполнение команды](https://www.daytona.io/docs/en/process-code-execution.md), [Toolbox OpenAPI](https://www.daytona.io/docs/toolbox-openapi.json). Изучение спецификации не заменяет проверку реального провайдера.
+These are the design and API documents consulted during implementation. For what was actually exercised, see [verification status](implementation-status.md).
+
+## Interface
+
+- [Dropset](https://getdropset.app/) — inspiration for the prominent timer and compact activity log. The dashboard illustration is drawn programmatically with Canvas.
+
+## Local runtimes
+
+- LM Studio: [REST API v0](https://lmstudio.ai/docs/developer/rest/endpoints) and [Chat Completions](https://lmstudio.ai/docs/developer/openai-compat/chat-completions). Discovery uses `/api/v0/models`; chat uses `/v1/chat/completions`.
+- Ollama: [List models](https://docs.ollama.com/api/tags), [List running models](https://docs.ollama.com/api/ps), and [Generate a chat message](https://docs.ollama.com/api/chat). Installed and loaded models are separate states.
+
+## Cloud streaming
+
+- [OpenAI: Streaming API responses](https://platform.openai.com/docs/guides/streaming-responses)
+- [Anthropic: Streaming messages](https://docs.anthropic.com/en/api/messages-streaming)
+- [OpenRouter: Streaming](https://openrouter.ai/docs/api-reference/streaming)
+
+These pages describe streaming behavior. They do not validate the prices in the bundled catalog.
+
+## Daytona
+
+- [Authentication](https://www.daytona.io/docs/en/authentication.md) — API credentials and headers.
+- [Sandboxes](https://www.daytona.io/docs/en/sandboxes.md) — containers, VMs, idle shutdown, and lifetime limits.
+- [API reference](https://www.daytona.io/docs/en/api/) — lifecycle operations.
+- [Process and code execution](https://www.daytona.io/docs/en/process-code-execution.md) and [Toolbox OpenAPI](https://www.daytona.io/docs/toolbox-openapi.json) — command requests, exit codes, and output.

@@ -1,36 +1,80 @@
 # workspace
 
-Локальный прототип управления задачами. Приложение рассчитано на учебный Git-проект `reading-list`. Демо-исполнитель меняет две копии файлов и вызывает `node --test`; свободного выполнения команд и импорта произвольных репозиториев нет.
+Run a coding task, review the exact command before it runs, and download a Git patch verified against a clean checkout.
 
-## Запуск
+**Local prototype.** The supported task fixes a search bug in the bundled `reading-list` project. The built-in runner edits real files and runs Node.js tests without an LLM. You can also compare simulated chat responses without a GPU, API key, or cloud account.
 
-На этом компьютере: откройте `quiet.cmd`, затем [127.0.0.1:8787](http://127.0.0.1:8787). Если сервер уже работает, достаточно ссылки. Остановка в терминале — Ctrl+C. Для новой установки нужны Node.js 22.24 LTS, pnpm 10 и Git в PATH:
+[Quick start](#quick-start) · [First run](#first-run) · [Architecture](docs/architecture.md) · [Verification status](docs/implementation-status.md)
+
+![Workspace dashboard with the reading-list task, recent runs, and test balance](docs/screenshots/home-1280.png)
+
+## Quick start
+
+Use **Node.js 22.24 LTS**, **pnpm 10**, and **Git**. From a fresh checkout:
 
 ```sh
+git clone https://github.com/shrssrhs/workspace.git
+cd workspace
 pnpm install --frozen-lockfile
 pnpm build
 pnpm quiet
 ```
 
-**TEST** в шапке означает изолированный режим `scripts/quiet.ts`. Сервер слушает только loopback, данные в `%TEMP%\opencode\workspace-quiet` (на Unix — `os.tmpdir()/opencode/workspace-quiet`). Серверные адаптеры не обращаются к локальным моделям или внешним API. Тест аренды не создаёт ресурс. Демонстрационный агент по кнопке действительно запускает тесты учебного проекта. Для сравнения ответов откройте «Модели → Чат → Сравнить», выберите `test-lm` и `test-ollama`. Ответы синтетические.
+Open **[http://127.0.0.1:8787](http://127.0.0.1:8787)**. The **TEST** label confirms that the server uses simulated model and rental adapters. No `.env` file is required. To switch the interface to English, open the profile avatar and select **EN**. Some task descriptions and server messages are still in Russian.
 
-Обычный режим `pnpm start` или `start.cmd` использует отдельный каталог `data` и `.env` по образцу `.env.example`. В этом режиме сервер обнаруживает модели, отправка сообщения может загрузить выбранную модель. По умолчанию на localhost выполняется вход в общий локальный аккаунт. Не выставляйте его в сеть. Для разработки — `pnpm dev:server` и `pnpm dev:web` в разных терминалах.
+On Windows, double-click `quiet.cmd` to restart an existing build. Press `Ctrl+C` in the server terminal to stop it.
 
-## Сквозной сценарий
+## First run
 
-1. «Главная → Запустить агента» либо «Агенты → Новая задача». Оставьте встроенный сценарий и демо-стенд. Резерв при 20 мин — $0,80 тестовых, бюджет $1. Подтвердите запуск.
-2. Раскройте строки журнала: новый тест `search(['Dune','Emma'], '  Dun  ')` воспроизводит ошибку, затем меняется `search.mjs`. «Свернуть» открывает чаты; наберите черновик и вернитесь через панель сессии. Через Ctrl/Cmd+K можно найти запуск.
-3. «Проверить команду → Разрешить один раз». Ожидается 3/3, проверка патча на чистой копии, два файла в diff. Скачайте патч или примените к ещё одной копии в `DATA_DIR/applied`. Для ручной проверки клонируйте `DATA_DIR/fixtures/reading-list` с `git -c core.autocrlf=false clone`, переключитесь на указанную базовую ревизию и выполните `git apply --check <путь-к-патчу>`, `git apply <путь-к-патчу>`, `node --test search.test.mjs`.
-4. При отказе изменения доступны для скачивания, повтор тестов пропущен. Новая попытка требует нового запуска. При изменении операции не подтверждайте старый запрос.
+1. On **Home**, select **Run agent**. Keep the fixed scenario and the demo runner. The default 20-minute limit reserves $0.80 of the $1.00 task budget in test funds.
+2. Select **Confirm run**. Expand the activity log to see the regression test fail: `search(['Dune', 'Emma'], '  Dun  ')` should return `['Dune']`. The runner then updates `search.mjs`.
+3. Select **Review command**. Check the working directory and `node --test search.test.mjs`, then choose **Allow once**.
+4. Expect **3/3 tests passing** and a diff for `search.mjs` and `search.test.mjs`. Download the patch or apply it to another clean copy under `DATA_DIR/applied`.
 
-## Подключения
+Choose **Decline** on a second run to see the alternative outcome. The diff and patch remain available, and the result explains that the rerun was skipped.
 
-- Для своего ПК: «Машины → Подключить ПК → Получить код». В каталоге проекта на своём устройстве — `pnpm utility connect [имя]`, введите код и подтвердите на обеих сторонах. При другом адресе задайте переменную `WORKSPACE_URL` с доверенным HTTPS-адресом. QR содержит только временный код. Утилита хранит локальный токен в `~/.workspace-device.json`, передаёт телеметрию, названия моделей и только метаданные встроенного проекта. `pnpm utility check`, `projects`, `sessions`, `models`, `disconnect` — команды с тем же префиксом. Ctrl+C приостанавливает передачу, `connect` восстанавливает её. После отзыва выполните `disconnect` и привяжите заново. Это отдельный процесс: для отключения его опроса локальных каталогов задайте `TEST_ADAPTERS=1` и в терминале утилиты.
-- Для реального чата: LM Studio с локальным сервером или Ollama на компьютере сервера, либо ключ провайдера в профиле. Облачные модели получают историю выбранной ветки и допустимые вложения. У агента доступен ограниченный выбор преобразования: локальная модель сервера или собственный ключ провайдера (BYOK). Модель получает инструкцию, `search.mjs` и пример падения. Её произвольный текст не исполняется. BYOK оплачивается напрямую, вне тестового баланса. Серверные ключи и локальные модели сервера доступны только локальному владельцу.
-- Реальная аренда выключена. Адаптер Daytona требует `DAYTONA_API_KEY`, сверенного тарифа `DAYTONA_MAX_MICROS_PER_MINUTE`, `ENABLE_RENTALS=1` и проверки адресов API/Toolbox. Создание реального ресурса платное. Сейчас проект совместим только с запущенным Node.js-контейнером. Резерв приложения ограничивает внутреннюю оценку, не счёт Daytona. При `unknown` проверьте ресурс у провайдера; резерв сохраняется до сверки.
+| Review the command | Inspect the result |
+| :---: | :---: |
+| <img src="docs/screenshots/approval.png" width="280" alt="Approval sheet with command and consequences"> | <img src="docs/screenshots/result.png" width="280" alt="Passing tests and a two-file diff"> |
 
-## Проверки
+### Try chat without inference
 
-`pnpm test:light` — однопроцессные проверки SQLite в памяти, без worker, с перехватом сетевых вызовов. `pnpm typecheck` — клиент и сервер. `pnpm build` и `pnpm test:e2e` — собранный клиент, отдельная база, Chrome, реальные команды Git и Node в демо-копии. `pnpm smoke:providers` в обычном режиме запрашивает каталоги и проверяет настроенные ключи, не отправляет промпт.
+Open **Models → Chat → Compare**, select `test-lm` and `test-ollama`, and send a prompt. Each adapter streams a synthetic response. Stop one column independently or continue a response in a separate conversation.
 
-[Статус](docs/implementation-status.md) · [Архитектура](docs/architecture.md) · [Источники](docs/references.md) · [Снимки](docs/screenshots/)
+During a run, select **Minimize**, type a draft in chat, and return through the session bar. Closing the tab leaves the task running on the server. Use `Ctrl+K` or `Cmd+K` to find it again.
+
+### Verify a patch independently
+
+Set `DATA_DIR` to the server's data directory, `BASE_REVISION` to the commit shown in the result, and `PATCH` to the absolute path of the downloaded file. In a POSIX shell:
+
+```sh
+git -c core.autocrlf=false clone "$DATA_DIR/fixtures/reading-list" reading-list-check
+cd reading-list-check
+git checkout --detach "$BASE_REVISION"
+git apply --check "$PATCH"
+git apply "$PATCH"
+node --test search.test.mjs
+```
+
+## Runtime modes
+
+| Command | Model and rental behavior | Data directory |
+| --- | --- | --- |
+| `pnpm quiet` | Simulated responses and rental lifecycle. Git edits and fixture tests are real. | `opencode/workspace-quiet` under the OS temporary directory |
+| `pnpm start` | Discovers configured runtimes. Sending a prompt may load a model or incur provider charges. Real rentals are disabled by default. | `./data` unless overridden |
+
+Both commands serve the built client. Stop one before starting the other on the same port. For development, run `pnpm dev:server` and `pnpm dev:web` in separate terminals. See [`.env.example`](.env.example) for configuration.
+
+The default loopback login uses a shared local account. Keep it on a trusted computer. The demo runner is a server process, not an isolated VM. This release supports neither arbitrary repositories nor unrestricted shell commands.
+
+## Checks
+
+| Command | What it checks |
+| --- | --- |
+| `pnpm test:light` | In-memory SQLite and simulated adapters, with the worker disabled and outbound fetches blocked |
+| `pnpm typecheck` | Client and server TypeScript |
+| `pnpm build` | Type checking and the production web bundle |
+| `pnpm test:e2e` | Chrome against a separate database and the built client; runs real Git and Node commands |
+| `pnpm smoke:providers` | Runtime discovery and configured key validation in standard mode; sends no prompt |
+
+See [architecture and integrations](docs/architecture.md), [tested behavior and limitations](docs/implementation-status.md), [screenshots](docs/screenshots/), and [references](docs/references.md).

@@ -1,10 +1,71 @@
-# Архитектура и границы
+# Architecture and integrations
 
-- React/Vite, React Router, TanStack Query. Состояние запуска принадлежит серверу. Клиент получает снимок и подписывается на `/api/runs/:id/events?after=N`. `Last-Event-ID` имеет приоритет при переподключении. События с уже обработанным номером пропускаются, `reset` вызывает чтение снимка. Периодическая сверка восстанавливает пропуски. Время строится из накопленного интервала и серверной отметки, на паузе не растёт.
-- Fastify + `node:sqlite`, WAL, SQL-миграции. Один процесс, встроенная очередь с арендой заданий. После сбоя неоднозначные операции и вызовы модели не повторяются автоматически. Безопасный локальный сценарий до решения может начаться заново с новым разрешением. Это не распределённая очередь. Каталоги базового репозитория, рабочих копий и применённых патчей разделены.
-- Выбор действия: `executor-demo.ts` → `strategy.ts` → фиксированное множество выражений из `shared/reading.ts`. Первый тест разрешён профилем для воспроизведения ошибки. Повтор привязан к хэшу команды, каталога, ревизии, запуска и инструмента. Решение записывается транзакционно. Проверка в чистой копии — отдельный шаг, указанный в последствиях. Вывод CLI и удалённого контейнера сам по себе не подтверждает применимость патча.
-- `remote-tests.ts`: исходящий опрос HTTP с авторизацией устройства. CLI создаёт ключ самостоятельно, сервер принимает хэш. Для задания передаются идентификатор, выбранное преобразование и контрольная сумма. ПК собирает файлы из своей поставки, сравнивает сумму и запускает только фиксированный тест. Потерянный ответ не вызывает повторной выдачи. Задания в полёте не переносятся между процессами. WebSocket не требуется.
-- `rental.ts`: создание контейнера, автоостановка, TTL, остановка со сверкой, резерв до подтверждения. В тестовом режиме — только состояния, без контейнера. Проверка учебных файлов в реальном контейнере использует Toolbox. Сервер хранит Git-копию и формирует патч. Неизвестный результат создания требует ручной сверки.
-- Чаты: NDJSON, дерево сообщений, отдельный AbortController на каждую колонку. Обрыв чата останавливает его потоки, агент от вкладки не зависит. Черновик привязан к аккаунту и вкладке в sessionStorage. Оболочка PWA кэширует статику, но не `/api`, ответы, события или вложения. Для полного восстановления нужен сервер.
-- Финансы — целые микро-доллары. Свободно = баланс минус резервы активных задач и открытые `budget_holds`. Чат за баланс резервирует полное окно и максимум ответа с запасом. Неизвестная цена блокирует оплату с баланса. Собственные ключи отражаются справочно. У аренды отдельный резерв. Тестовый webhook проверяет HMAC исходного тела и идентификатор события, повторное событие для оплаченного платежа также не зачисляет деньги.
-- Сессии: HttpOnly cookie, серверный хэш, проверка Origin и клиентского заголовка для изменений. scrypt для паролей, AES-256-GCM для API-ключей. В production нужен стабильный `APP_ENCRYPTION_KEY` (32 байта hex). До публикации нужны отдельные хранилище ключей и платёжный секрет, HTTPS, отключение локального автологина и демо-грантов, изоляция исполнения, аудит прав и восстановления, ограничения хранения и независимая сверка счетов.
+The server owns run state, approvals, billing records, and Git worktrees. The browser can reconnect without keeping a worker alive. This is a single-process deployment.
+
+```mermaid
+flowchart LR
+    UI[React client] -->|HTTP| API[Fastify]
+    API -->|Run events via SSE| UI
+    API -->|Chat via NDJSON| UI
+    API --> DB[(SQLite)]
+    Worker[Run worker] -->|Lease jobs| DB
+    Worker --> Git[Isolated Git copies]
+    API --> Models[Model adapters]
+    Worker --> Models
+    CLI[Paired PC] -->|Authenticated polling| API
+    Worker --> Daytona[Daytona adapter]
+```
+
+## Run lifecycle
+
+1. **Create.** The API checks project ownership, executor compatibility, plan limits, and the available balance. A per-account idempotency key prevents duplicate submissions. A transaction records the run and queues its job.
+2. **Reproduce.** The worker clones the fixture, adds a regression test, and runs the fixed test command. The expected failure is two passing tests and one failure.
+3. **Edit.** The built-in path applies a deterministic fix. In guided mode, [`strategy.ts`](../server/src/strategy.ts) maps a model response to one of four predefined expressions. The worker never evaluates generated source code.
+4. **Approve.** The request binds the run, tool, arguments, working directory, and workspace revision to an operation hash. The server records decisions transactionally, rejects conflicts, and rechecks file contents before execution. A changed operation requires a fresh request.
+5. **Verify.** After permission, the runner repeats the tests. On success, the server applies the patch to a clean checkout and tests it independently. A declined rerun preserves the changes without claiming a passing result.
+
+The browser reads a snapshot and subscribes to `/api/runs/:id/events?after=N`. `Last-Event-ID` takes precedence on reconnect. The client ignores duplicate sequence numbers, refreshes on `reset`, and periodically reconciles with the server. The timer combines confirmed elapsed time with the current active interval. Pausing stops the timer; waiting for approval on the demo runner remains billable at the test rate.
+
+Fastify uses `node:sqlite` with WAL and [versioned migrations](../server/migrations/). The worker leases jobs in the same process. After a crash, it may restart a safe local scenario with a new approval. It does not automatically repeat uncertain operations, guided runs, or remote execution. This queue is not designed for multiple server replicas.
+
+## Chat and model access
+
+Conversations form a tree of messages. Each comparison column has its own abort controller, usage record, and error state. Disconnecting a chat stops its streams. Drafts use account- and tab-scoped `sessionStorage`. The service worker caches the static shell only; it excludes API responses, attachments, and event streams.
+
+| Integration | Configuration | Data boundary |
+| --- | --- | --- |
+| Test adapters | `pnpm quiet` | Synthetic streams stay inside the server. No model loads. |
+| LM Studio / Ollama | `LMSTUDIO_BASE_URL` / `OLLAMA_BASE_URL` | The local owner can use runtimes on the server host. A paired PC reports its catalog but does not route chat. |
+| OpenAI / Anthropic / OpenRouter | Add a personal key in the profile or configure server credentials | Chat sends the selected branch and supported attachments. Guided runs send the instruction, `search.mjs`, and a failing example. |
+
+Personal keys are billed directly by the provider. Guided cloud runs require a personal key. Server-funded chat and server-hosted local models are restricted to the local owner. Catalog prices are estimates, not provider quotes.
+
+## Pair a PC
+
+On the web client, open **Machines → Connect PC → Get code**. From the project checkout on your own PC, run:
+
+```sh
+pnpm utility connect
+```
+
+Enter the temporary code and confirm on both sides. The QR contains only the code. For another host, set `WORKSPACE_URL` to a trusted HTTPS endpoint. The utility runs separately from the server. Set `TEST_ADAPTERS=1` in its own environment to skip local runtime discovery.
+
+The CLI generates a device token, stores it in `~/.workspace-device.json`, and sends its hash during pairing. It reports system metrics, model names, and bundled project metadata. It polls for a task ID, a permitted transformation, and a digest. It reconstructs the files from its own fixture, checks the digest, and runs only the fixed Node.js test command. In-flight requests live in memory and are not reissued after a lost response.
+
+Use `pnpm utility check`, `pnpm utility projects`, `pnpm utility sessions`, or `pnpm utility models` to inspect the connection. `Ctrl+C` pauses reporting; `connect` resumes it. Use `pnpm utility disconnect` to remove the connection or clear a revoked credential before pairing again.
+
+## Linux rentals
+
+Quiet mode simulates lifecycle transitions only. It never provisions a container. The live Daytona adapter requires `DAYTONA_API_KEY`, a verified `DAYTONA_MAX_MICROS_PER_MINUTE`, `ENABLE_RENTALS=1`, and valid API and Toolbox endpoints. Live provisioning can incur real charges.
+
+The adapter requests a Linux container with an idle timeout and a wall-clock lifetime. Only a running Node.js container is compatible with the exercise. Toolbox receives the exercise files for testing; the server retains the Git checkout and builds the patch. The application holds funds until it confirms shutdown. An `unknown` state requires checking the provider directly. The internal limit does not cap the provider's invoice.
+
+## Accounting and security
+
+Amounts are integer microdollars: **1 USD = 1,000,000 microdollars**. Available funds equal the balance minus active run reservations and open `budget_holds`. Platform chat reserves the full context window and maximum output plus a margin. Unknown prices block platform billing. Personal-key costs are informational. Rentals use a separate hold.
+
+The test payment adapter checks an HMAC over the raw webhook body and deduplicates both event IDs and completed payments. Free, Plus, and Pro allow 1, 3, and 10 concurrent runs. Subscription prices are not approved.
+
+Sessions use HttpOnly cookies and server-side token hashes. Mutating browser requests require an origin check and a client header. Passwords use scrypt; provider credentials use AES-256-GCM. Production configuration requires a stable 32-byte `APP_ENCRYPTION_KEY` encoded as 64 hexadecimal characters.
+
+Before any shared deployment, disable local auto-login and demo credits, isolate execution, configure HTTPS and secret storage, establish retention and recovery procedures, and independently reconcile provider charges. See [verification status](implementation-status.md).

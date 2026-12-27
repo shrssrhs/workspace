@@ -1,24 +1,43 @@
-# Статус реализации
+# Verification status
 
-Обновляется по мере выполнения. Статусы: `planned` · `in progress` · `verified` · `blocked`.
+**Scope:** local prototype for `reading-list`. Evidence below distinguishes actual Git and Node execution from simulated provider responses. A passing adapter test does not establish compatibility with a live service.
 
-| # | Этап | Статус | Доказательство / причина |
-|---|------|--------|--------------------------|
-| 0 | Изучение рабочей папки и окружения | verified | В корне нет приложения и Git-репозитория; есть посторонние `sandbox-security/`, `star-rush/`, `phosphore-concepts.md` (не изменяются). Node 22.24 LTS развёрнут в `%TEMP%\opencode\node22`, pnpm 10.34. Docker/PostgreSQL отсутствуют — хранилище SQLite (`node:sqlite`) как вынужденная замена из раздела «что можно менять». |
-| 1 | Каркас: Fastify, миграции, фикстура `reading-list`, деньги, auth | verified | Сервер стартует (`/api/health` 200), локальный аккаунт создаётся, проект `reading-list` и демо-баланс 2 000 000 µ$ созданы; typecheck сервера чистый. |
-| 2 | Worker и сквозной демо-запуск: реальные правки, тесты, approval, патч, чистая копия | verified | Ручной smoke 2026-12-27 (`DATA_DIR=%TEMP%\opencode\smoke-data`, порт 8791): запуск `run_ZQUTKgiQSShl` → 13 событий до `awaiting_approval`, разрешение `allow_once`, конфликтующее решение отклонено 409, итог `tests_passed`, 3/3 теста, патч 756 байт, `POST /api/runs/:id/apply` → чистая копия `reading-list-run_ZQUTKgiQSShl-l6R-` 3/3 теста; списано 4308 µ$, баланс 2 000 000 → 1 995 692 µ$; Home показывает расход 4308 µ$ за 7 дней. Исправлена ошибка CRLF (системный `core.autocrlf=true`): клон фикстуры теперь создаётся с `core.autocrlf=false`. |
-| 3 | Веб-клиент: активная сессия, сворачивание, черновик, разрешение, итог, diff и отказ | verified | До перехода в тихий режим `pnpm test:e2e` в Chrome: 2/2 за 38,3 с. Повторная загрузка при ожидании, скачивание, применение и возврат к черновику, отдельный отказ. `e2e/workspace.spec.ts`, `docs/screenshots/`. |
-| 4 | Адаптеры LM Studio/Ollama, OpenAI/Anthropic/OpenRouter, сравнение, ветвление | verified | `tests/adapters.test.mjs` №2 и №5: два тестовых потока, независимая ошибка, копия ветки, SSE и NDJSON, платформа и освобождение резерва. Сеть заблокирована. |
-| 4a | Настоящий инференс | blocked | До игрового режима обнаружены три незагруженные модели LM Studio, Ollama offline, ключей облака нет. Пользователь запретил загрузку моделей и инференс. |
-| 5 | API устройств, аренды, резервов, решений и платежей | verified | Проверки №3–7: изоляция аккаунтов, Origin, Free, истечение и конфликт решений, HMAC, повтор, Plus, CSV, синтетическое устройство и однократная выдача задания, резерв и сверка остановки тестовой аренды. |
-| 5a | Реальный удалённый ПК и Daytona | blocked | Нет согласованного второго ПК и разрешения на аренду, ключа Daytona и подтверждённой ставки. Протокол ПК проверен синтетическим клиентом, не реальным CLI. Toolbox не вызывался. |
-| 6 | Итоговая сборка и лёгкие проверки | verified | `pnpm typecheck` без ошибок. Vite собрал `dist` за 1,86 с. Node `--experimental-strip-types tests/adapters.test.mjs`: 7/7 за 1,04 с, worker выключен, 0 обращений к сети. Тихий сервер `/` HTTP 200, `testAdapters=true`, только test-lm/test-ollama в локальных рантаймах. |
-| 6a | Снимки и визуальная ревизия | verified | 12 PNG, в том числе главная 360×800, 390×844, 768×1024, 1280×800, 1440×900. По ревизии поправлены пересечение текста с иллюстрацией, видимость системного поля файла и пустой раздел проектов. Снимки сделаны до правок. |
-| 6b | Повторная визуальная проверка итоговой версии | blocked | Пока пользователь играет, повторный Playwright не запускался. WebKit не установлен. |
-| 7 | Документация и конфигурация | verified | `README.md`, `.env.example`, `docs/architecture.md`, `docs/references.md`, `quiet.cmd`. |
-| 8 | Продуктовая готовность | in progress | Только `reading-list` и ограниченный выбор преобразования. Не завершены сквозная локализация серверного текста, внешние push/email, маршрутизация чата на второй ПК, производственная изоляция и биллинг. |
-| 9 | Приёмка на реальном оборудовании | planned | После разрешения владельца: проверить CLI на своём ПК, контекст и изображения моделей, переносимость шаблонов и сверку счетов провайдера. |
+## Verified locally
 
-## Журнал
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Server and database | `verified` | Fastify returned HTTP 200, applied SQLite migrations, and created the local account, fixture project, and $2.00 test balance. |
+| Git and test execution | `verified` | A manual run reached approval after 13 events, accepted `allow_once`, rejected a conflicting decision with HTTP 409, and passed 3/3 tests. The 756-byte patch applied to a fresh copy that also passed 3/3. |
+| Accounting | `verified` | The same run charged 4,308 test microdollars. The balance fell from 2,000,000 to 1,995,692; the seven-day dashboard showed the same expense. |
+| Browser workflows | `verified` | [Two Chrome scenarios](../e2e/workspace.spec.ts) passed in 38.3 seconds on the earlier build. They covered minimizing, draft recovery, reloading during approval, downloading and applying a patch, and declining the rerun. |
+| Responsive layout | `verified` | [Twelve screenshots](screenshots/) include 360×800, 390×844, 768×1024, 1280×800, and 1440×900. Review identified a text overlap, a visible native upload field, and an empty project section. The screenshots predate those fixes. |
+| Build and quiet mode | `verified` | Client and server type checks passed. Vite produced `dist`. The local server returned HTTP 200 with `testAdapters=true` and the `test-lm` and `test-ollama` fixtures. |
 
-- 2026-12-27 — создан план, окружение изучено, начата сборка каркаса.
+On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply the generated LF patch to a clean checkout.
+
+## Verified with test adapters
+
+[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **7/7** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches.
+
+| Check | Coverage |
+| --- | --- |
+| Money | Decimal rounding and time-based compute costs |
+| Local model protocols | Simulated LM Studio SSE and Ollama NDJSON, two successful columns, one independent failure, and branching |
+| Authorization and approvals | Account isolation, origin rejection, Free concurrency limit, reservation, expired request, changed hash, and conflicting decisions |
+| Test payments | Signature rejection, duplicate delivery, Plus plan change, and CSV export |
+| Cloud protocols | Simulated OpenAI, Anthropic, and OpenRouter streams, token accounting, and hold release |
+| Device protocol | Synthetic claim, confirmation, one-time task delivery, duplicate result rejection, and revocation |
+| Rental lifecycle | Simulated quote, hold, duplicate creation rejection, confirmed stop, and settlement |
+
+## Open work
+
+| Area | Status | Blocker or next step |
+| --- | --- | --- |
+| Live inference | `blocked` | Discovery found three unloaded LM Studio models. Ollama was offline. Cloud credentials were unavailable. No model loading or inference was authorized for the final validation pass. |
+| Paired hardware | `blocked` | No second PC was authorized. The synthetic client did not exercise the CLI on a physical device. |
+| Daytona | `blocked` | No approved rental, API key, or verified rate. Live creation, Toolbox execution, shutdown, and invoicing remain unverified. |
+| Final browser pass | `blocked` | Resource-intensive checks were deferred after the UI changes. WebKit was unavailable. |
+| Product readiness | `in progress` | The runner supports one fixture and a limited set of edits. Server localization, external notifications, remote chat routing, production isolation, and live billing remain incomplete. |
+| Acceptance testing | `planned` | Repeat the browser pass, then validate authorized hardware, attachment handling, model context limits, and provider billing separately. |
+
+The current evidence supports a local demonstration. It does not support selling hosted execution, paid subscriptions, or guaranteed spending limits.
