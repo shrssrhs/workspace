@@ -32,6 +32,8 @@ This loopback-only instance stores chats and encrypted credentials under `~/.wor
 
 ## Desktop and phone
 
+**Native iPhone client:** [SwiftUI project and installation instructions](native/ios/README.md). Chat directly with OpenRouter without a running PC. Requires iOS 17+ and Xcode for building and signing. The mobile web installation below is separate.
+
 **Windows:** after `pnpm build`, run `install-windows.cmd` to compile the small Windows launcher and add **Workspace** and **Workspace Phone** to Desktop and Start. Keep this checkout and its dependencies in place. Workspace starts the OpenRouter server if needed and opens a standalone Edge or Chrome window. Closing the window leaves the server running for phone access. The launcher uses the installed .NET Framework compiler and a local copy of Node.js.
 
 **iPhone and Android:** sign in to Tailscale on the PC and phone with the same personal account. On Windows, open **Workspace Phone**. On other desktop systems, start `pnpm openrouter` and then `node scripts/phone.mjs`. Scan the displayed QR code and keep the terminal open. The code contains the private HTTPS address, not a password. Use **Profile → Install Workspace**, or:

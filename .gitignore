@@ -9,6 +9,9 @@ dist/
 dist-server/
 .vite/
 *.tsbuildinfo
+xcuserdata/
+DerivedData/
+*.xcuserstate
 
 # Локальные данные, секреты, тестовые БД
 data/
