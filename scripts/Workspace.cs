@@ -40,13 +40,22 @@ internal static class Workspace {
     }
 
     static void OpenWindow() {
-        foreach (var folder in new[] {Environment.SpecialFolder.ProgramFilesX86,
-                Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.LocalApplicationData}) {
-            foreach (var relative in new[] {@"Microsoft\Edge\Application\msedge.exe", @"Google\Chrome\Application\chrome.exe"}) {
+        foreach (var relative in new[] {@"Google\Chrome\Application\chrome.exe", @"Microsoft\Edge\Application\msedge.exe"}) {
+            foreach (var folder in new[] {Environment.SpecialFolder.ProgramFiles,
+                    Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData}) {
                 var browser = Path.Combine(Environment.GetFolderPath(folder), relative);
                 if (!File.Exists(browser)) continue;
-                Process.Start(browser, "--app=" + Url + "/");
-                return;
+                try {
+                    using (var process = Process.Start(browser, "--app=" + Url + "/")) {
+                        if (!process.WaitForExit(1500)) return;
+                    }
+                    // Chromium may forward a new window to an already running instance.
+                    foreach (var existing in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser))) {
+                        using (existing) {
+                            if (existing.MainWindowHandle != IntPtr.Zero) return;
+                        }
+                    }
+                } catch (System.ComponentModel.Win32Exception) { continue; }
             }
         }
         Process.Start(Url);
