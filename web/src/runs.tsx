@@ -28,7 +28,9 @@ import {
   type ModelDescriptor,
   type LocalRuntimeStatus,
 } from '../../shared/types';
-import { STATUS_LABELS } from '../../shared/demo';
+import { DEMO, STATUS_LABELS } from '../../shared/demo';
+const runTitle = (r: RunDTO, locale: Locale) =>
+  locale === 'en' && r.title === DEMO.title ? 'Fix title search' : r.title;
 export const status = (r: RunDTO, l: Locale) =>
   r.outcome === 'verification_declined'
     ? l === 'ru'
@@ -62,7 +64,7 @@ export function RunLink({ r }: { r: RunDTO }) {
         {active(r) ? <Activity /> : r.outcome === 'tests_passed' ? <Check /> : <Square />}
       </span>
       <div>
-        {r.title}
+        {runTitle(r, l)}
         <small>
           {status(r, l)} · {date(r.createdAt)}
         </small>
@@ -178,8 +180,8 @@ export function NewRun() {
       </Link>
       <h1>{t('Новая задача', 'New task')}</h1>
       <section>
-        <h2>{d.title}</h2>
-        <p>{d.instruction}</p>
+        <h2>{t(d.title, 'Fix title search')}</h2>
+        <p>{t(d.instruction, 'Ignore leading and trailing spaces in search queries and add a regression test.')}</p>
         {[
           [t('Проект', 'Project'), d.projectName],
           [
@@ -354,6 +356,7 @@ export function Session({ id, compact = false }: { id?: string; compact?: boolea
     };
   }, [running, path]);
   if (!s || !r) return <p>{q.error?.message || '…'}</p>;
+  const machineName = r.machineKind === 'demo' ? t(r.machineLabel ?? '', 'Demo runner · Node.js 22') : r.machineLabel;
   const steps = new Map<string, any>();
   for (const e of s.events) {
     const p = e.payload;
@@ -393,7 +396,7 @@ export function Session({ id, compact = false }: { id?: string; compact?: boolea
         <section className="stack">
           <div className="row">
             <small>
-              {r.projectName} · {r.machineLabel} · {r.modelLabel}
+              {r.projectName} · {machineName} · {r.modelSource === 'builtin' ? t(r.modelLabel ?? '', 'Built-in') : r.modelLabel}
             </small>
             {compact ? (
               <Link to={'/agents/' + r.id}>
@@ -403,7 +406,7 @@ export function Session({ id, compact = false }: { id?: string; compact?: boolea
               <small>{date(r.createdAt)}</small>
             )}
           </div>
-          <h2>{r.title}</h2>
+          <h2>{runTitle(r, a.locale)}</h2>
           <div className="row">
             <div className="timer">
               <Clock r={r} frozen={q.isError} />
@@ -451,7 +454,13 @@ export function Session({ id, compact = false }: { id?: string; compact?: boolea
           {r.error && <p className="bad">{r.error}</p>}
           {result && (
             <>
-              <b className={result.tests.rerunSkipped?'warn':''}>{result.summary}</b>
+              <b className={result.tests.rerunSkipped ? 'warn' : ''}>
+                {result.outcome === 'tests_passed'
+                  ? t(result.summary, 'Search now ignores surrounding spaces. The patch passed all tests in a clean checkout.')
+                  : result.outcome === 'verification_declined'
+                    ? t(result.summary, 'You declined the test rerun. The diff and patch are available but unverified.')
+                    : result.summary}
+              </b>
               {result.tests.before&&<small>{t('До исправления','Before fix')}: {result.tests.before.passed}/{result.tests.before.total}</small>}
               {result.tests.rerunSkipped ? (
                 <Link to="/agents/new">{t('Запросить новый запуск','Start a new run')} →</Link>
@@ -564,10 +573,14 @@ export function Session({ id, compact = false }: { id?: string; compact?: boolea
               <>
                 <pre>{approval.payload.argv.join(' ')}</pre>
                 <b>
-                  {r.projectName}/{approval.payload.cwd} · {r.machineLabel}
+                  {r.projectName}/{approval.payload.cwd} · {machineName}
                 </b>
-                <p>{approval.payload.reason}</p>
-                <small>{approval.payload.consequences}</small>
+                <p>{approval.tool === 'run_tests'
+                  ? t(approval.payload.reason ?? '', 'The runner needs your permission to rerun the tests after editing the search function.')
+                  : approval.payload.reason}</p>
+                <small>{approval.tool === 'run_tests' && r.machineKind === 'demo'
+                  ? t(approval.payload.consequences ?? '', 'Three tests will run in the working copy. If they pass, the server will apply the patch and test it again in a clean checkout. The test rate of $0.04/min continues while you decide. Declining skips the rerun.')
+                  : approval.payload.consequences}</small>
                 <span className="warn">
                   {t('До', 'Until')} {date(approval.expiresAt)}
                 </span>

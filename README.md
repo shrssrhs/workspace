@@ -6,7 +6,7 @@ Run a coding task, review the exact command before it runs, and download a Git p
 
 [Quick start](#quick-start) · [First run](#first-run) · [Architecture](docs/architecture.md) · [Verification status](docs/implementation-status.md)
 
-![Workspace dashboard with the reading-list task, recent runs, and test balance](docs/screenshots/home-1280.png)
+![Workspace dashboard with the reading-list task, recent runs, and test balance](docs/screenshots/home-en.png)
 
 ## Quick start
 
@@ -35,7 +35,7 @@ Choose **Decline** on a second run to see the alternative outcome. The diff and 
 
 | Review the command | Inspect the result |
 | :---: | :---: |
-| <img src="docs/screenshots/approval.png" width="280" alt="Approval sheet with command and consequences"> | <img src="docs/screenshots/result.png" width="280" alt="Passing tests and a two-file diff"> |
+| <img src="docs/screenshots/approval-en.png" width="320" alt="Approval sheet with command and consequences"> | <img src="docs/screenshots/result-en.png" width="320" alt="Passing tests and a two-file diff"> |
 
 ### Try chat without inference
 

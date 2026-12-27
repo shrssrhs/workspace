@@ -199,7 +199,7 @@ function Home() {
             <FolderGit2 />
             <div>
               {p.name}
-              <small>{p.description}</small>
+              <small>{p.name === 'reading-list' ? t(p.description ?? '', 'Book title search with Node.js and the built-in test runner.') : p.description}</small>
             </div>
             <ChevronRight />
           </Link>
