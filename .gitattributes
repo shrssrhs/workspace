@@ -1,0 +1,2 @@
+fixtures/reading-list/*.mjs text eol=lf
+*.png binary

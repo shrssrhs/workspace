@@ -1,0 +1,25 @@
+# Посторонние материалы, уже лежавшие в рабочей папке (не часть проекта)
+/sandbox-security/
+/star-rush/
+/phosphore-concepts.md
+
+# Зависимости и сборка
+node_modules/
+dist/
+dist-server/
+.vite/
+*.tsbuildinfo
+
+# Локальные данные, секреты, тестовые БД
+data/
+.env
+.env.local
+.playwright/
+test-results/
+playwright-report/
+coverage/
+*.log
+
+# Служебные файлы ОС
+.DS_Store
+Thumbs.db
