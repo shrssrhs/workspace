@@ -12,6 +12,7 @@ dist-server/
 xcuserdata/
 DerivedData/
 *.xcuserstate
+native/rust/target/
 
 # Локальные данные, секреты, тестовые БД
 data/

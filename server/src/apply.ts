@@ -5,7 +5,7 @@ import { config } from './config.ts';
 import { get, parseJson } from './db.ts';
 import { ApiError } from './errors.ts';
 import { newId, nowIso } from './ids.ts';
-import { cloneFixture } from './fixture.ts';
+import { cloneFixture, gitEnv } from './fixture.ts';
 import { runNodeTests } from './executor-demo.ts';
 import { recordAudit, type RunRow } from './runs.ts';
 import { DEMO } from '../../shared/demo.ts';
@@ -15,7 +15,7 @@ function git(args: string[], cwd: string): string {
     cwd,
     encoding: 'utf8',
     timeout: 20_000,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: gitEnv,
   });
   if (res.status !== 0) {
     throw new Error((res.stderr || res.stdout || 'git error').trim().slice(0, 500));
@@ -73,7 +73,7 @@ export async function applyRunPatchToNewCopy(row: RunRow): Promise<ApplyResult> 
     fs.rmSync(patchFile, { force: true });
   }
   const test = await runNodeTests(target, row.id, config.stepTimeoutMs);
-  const testsOk = test.exitCode === 0 && test.failed === 0;
+  const testsOk = test.exitCode === 0 && test.failed === 0 && test.passed === DEMO.finalTests;
   fs.writeFileSync(
     path.join(target, '.workspace-apply.json'),
     JSON.stringify(

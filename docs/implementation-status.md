@@ -17,7 +17,7 @@ On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply t
 
 ## Verified with test adapters
 
-[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **8/8** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches.
+[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **9/9** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches. See the [native Windows and security review](security-review.md) for the additional checks and limitations.
 
 | Check | Coverage |
 | --- | --- |

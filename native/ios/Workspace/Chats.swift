@@ -41,7 +41,12 @@ final class Chats: ObservableObject {
     func save() {
         guard writable else { return }
         do {
-            try JSONEncoder().encode(items).write(to: file, options: [.atomic, .completeFileProtection])
+            let safe = items.map { item in
+                var copy = item
+                if copy.draft.contains("sk-or-") { copy.draft = "" }
+                return copy
+            }
+            try JSONEncoder().encode(safe).write(to: file, options: [.atomic, .completeFileProtection])
             var url = file
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
@@ -55,6 +60,10 @@ final class Chats: ObservableObject {
         guard running == nil, connected, let index = items.firstIndex(where: { $0.id == id }) else { return }
         let text = items[index].draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        guard !text.contains("sk-or-") else {
+            error = "Похоже на API-ключ. Введите его в настройках, а не в чате."
+            return
+        }
         let model = items[index].model
         items[index].draft = ""
         items[index].updated = Date()

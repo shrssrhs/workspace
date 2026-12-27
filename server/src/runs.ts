@@ -416,7 +416,7 @@ export function createRun(account: AccountRow, input: CreateRunInput): { run: Ru
       );
     }
     const seed=findCloudModel(input.modelId)
-    const local=/^(lmstudio|ollama):.+/.test(input.modelId)&&account.is_local
+    const local=!config.openrouterOnly&&/^(lmstudio|ollama):.+/.test(input.modelId)&&account.is_local
     const own=seed&&get('SELECT id FROM provider_credentials WHERE account_id=? AND provider=?',account.id,seed.provider)
     const guided=input.executor==='guided'&&input.consentModelId===input.modelId&&(local||own)
     if (!guided&&(input.executor !== 'builtin-demo' || input.modelId !== DEMO_MODEL_ID)) {

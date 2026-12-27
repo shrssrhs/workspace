@@ -127,7 +127,7 @@ export class Worker {
         this.launch(leased.job, leased.isRecovery);
       }
     } catch (err) {
-      console.error('[worker] tick error:', err instanceof Error ? err.message : err);
+      console.error('[worker] tick error');
     } finally {
       this.ticking = false;
     }
@@ -182,7 +182,7 @@ export class Worker {
           job.id,
         );
       } catch (err) {
-        console.error('[worker] heartbeat error:', err instanceof Error ? err.message : err);
+        console.error('[worker] heartbeat error');
       }
     }, Math.max(1000, Math.floor(config.workerLeaseMs / 3)));
     heartbeat.unref?.();
@@ -205,7 +205,7 @@ export class Worker {
         }
       });
     } catch (err) {
-      console.error('[worker] run failed unexpectedly:', err instanceof Error ? err.message : err);
+      console.error('[worker] run failed unexpectedly');
     } finally {
       const active = this.active.get(job.id);
       if (active) clearInterval(active.heartbeat);

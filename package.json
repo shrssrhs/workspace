@@ -2,6 +2,11 @@
   "name": "workspace",
   "version": "0.1.0",
   "private": true,
+  "pnpm": {
+    "overrides": {
+      "katex@^0.16.0": "0.19.4"
+    }
+  },
   "type": "module",
   "description": "Workspace — запуск и контроль агентов на своём ПК и в арендуемом окружении",
   "engines": {

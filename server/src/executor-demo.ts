@@ -8,7 +8,7 @@ import {regression as REGRESSION_TEST,fixedSearch as FIXED_SEARCH} from '../../s
 import { all, get, parseJson, run, tx } from './db.ts';
 import { canonicalJson, newId, nowIso, sha256 } from './ids.ts';
 import { computeCostMicros, formatMicrosUsd } from './money.ts';
-import { cloneFixture, ensureFixtureRepo } from './fixture.ts';
+import { cloneFixture, ensureFixtureRepo, gitEnv } from './fixture.ts';
 import { redactSecrets } from './security.ts';
 import {
   appendRunEvent,
@@ -153,7 +153,7 @@ function spawnSyncText(cmd: string, args: string[], cwd: string, timeoutMs = 15_
     cwd,
     encoding: 'utf8',
     timeout: timeoutMs,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '0' },
+    env: gitEnv,
   });
   if (res.status !== 0) {
     throw new Error(`git ${args[0] ?? ''}: ${(res.stderr || res.stdout || '').trim().slice(0, 300)}`);

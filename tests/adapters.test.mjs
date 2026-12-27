@@ -107,6 +107,12 @@ test('OpenRouter personal key: reject, encrypt, stream, remove and block reuse',
   assert.ok(!credential.key_ciphertext.includes(apiKey));
   const modelId = 'openrouter/free';
   const {conversation} = await api('conversations', {modelId}, 201);
+  const accidental = 'sk-or-' + randomBytes(16).toString('hex');
+  const refused = await api(`conversations/${conversation.id}/messages/stream`, {
+    content: accidental, modelIds: [modelId]
+  }, 400);
+  assert.equal(refused.error, 'possible_api_key');
+  assert.equal((await api(`conversations/${conversation.id}`)).messages.length, 0);
   const send = () => api(`conversations/${conversation.id}/messages/stream`, {
     content:'hello', modelIds:[modelId], modes:{[modelId]:'byok'},
   });
@@ -117,6 +123,25 @@ test('OpenRouter personal key: reject, encrypt, stream, remove and block reuse',
   assert.equal(done.message.costSource, 'byok');
   await api(path, {}, 200, 'DELETE');
   assert.equal((await send()).find(e => e.type === 'error')?.error.code, 'key_required');
+});
+test('dedicated OpenRouter app isolates host and origin, excludes credentials from Git', async () => {
+  const { gitEnv } = await import('../server/src/fixture.ts');
+  assert.ok(!Object.keys(gitEnv).some(k => /TOKEN|SECRET|API_KEY|ENCRYPTION_KEY/.test(k)));
+  config.openrouterOnly = true;
+  try {
+    const host = new URL(config.publicUrl).host;
+    const wrongHost = await app.inject({url:'/api/auth/me', headers:{host:'other.invalid'}});
+    assert.equal(wrongHost.statusCode, 403);
+    assert.equal(wrongHost.cookies.length, 0);
+    const wrongOrigin = await app.inject({
+      url:'/api/auth/local', method:'POST', payload:{},
+      headers:{host, origin:'http://localhost:5173','x-workspace-client':'web'}
+    });
+    assert.equal(wrongOrigin.statusCode, 403);
+    const response = await app.inject({url:'/api/auth/me',headers:{host}});
+    assert.equal(response.statusCode, 200);
+    assert.match(response.headers['cache-control'], /no-store/);
+  } finally { config.openrouterOnly = false; }
 });
 test('account isolation, origin, reserves, Free, immutable approvals', async () => {
   await api('runs', task, 403, 'POST', { origin: 'https://invalid.example' });

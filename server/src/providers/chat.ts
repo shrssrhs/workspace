@@ -1,7 +1,6 @@
 import { config } from '../config.ts';
 import {request as fetch} from './transport.ts'
 import { CLOUD_MODELS, findCloudModel, PROVIDERS, providerInfo, cloudModelPricing } from '../catalog.ts';
-import { redactSecrets } from '../security.ts';
 import type { ModelCapabilities, ModelDescriptor } from '../../../shared/types.ts';
 
 export type TextPart = { type: 'text'; text: string };
@@ -97,12 +96,11 @@ async function* readSse(
   }
 }
 
-function friendlyHttpError(providerLabel: string, status: number, detail: string): { code: string; message: string; retryable: boolean } {
-  const clean = redactSecrets(detail).slice(0, 280);
+function friendlyHttpError(providerLabel: string, status: number): { code: string; message: string; retryable: boolean } {
   if (status === 401 || status === 403) {
     return {
       code: 'invalid_key',
-      message: `${providerLabel}: ключ отклонён (${status}). Проверьте ключ в разделе «Профиль → Подключения». ${clean ? `Ответ: ${clean}` : ''}`.trim(),
+      message: `${providerLabel}: ключ отклонён (${status}). Проверьте ключ в разделе «Профиль → Подключения».`,
       retryable: false,
     };
   }
@@ -113,14 +111,14 @@ function friendlyHttpError(providerLabel: string, status: number, detail: string
     return { code: 'rate_limited', message: `${providerLabel}: превышен лимит запросов (429). Попробуйте позже.`, retryable: true };
   }
   if (status === 404) {
-    return { code: 'model_not_found', message: `${providerLabel}: модель или эндпоинт не найдены (404). ${clean}`, retryable: false };
+    return { code: 'model_not_found', message: `${providerLabel}: модель или эндпоинт не найдены (404).`, retryable: false };
   }
   if (status >= 500) {
     return { code: 'provider_unavailable', message: `${providerLabel}: сервис временно недоступен (${status}).`, retryable: true };
   }
   return {
     code: 'provider_error',
-    message: `${providerLabel}: ошибка запроса (${status}). ${clean}`.trim(),
+    message: `${providerLabel}: ошибка запроса (${status}).`,
     retryable: false,
   };
 }
@@ -192,15 +190,15 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         yield {
           type: 'error',
           code: 'network',
-          message: `${this.label}: не удалось подключиться. ${err instanceof Error ? redactSecrets(err.message) : ''}`.trim(),
+          message: `${this.label}: не удалось подключиться.`,
           retryable: true,
         };
       }
       return;
     }
     if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      const err = friendlyHttpError(this.label, res.status, detail);
+      await res.body?.cancel().catch(() => {});
+      const err = friendlyHttpError(this.label, res.status);
       yield { type: 'error', ...err };
       return;
     }
@@ -221,8 +219,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           continue;
         }
         if (parsed.error) {
-          const msg = typeof parsed.error === 'string' ? parsed.error : parsed.error.message || 'неизвестная ошибка';
-          yield { type: 'error', code: 'provider_error', message: `${this.label}: ${redactSecrets(String(msg))}` };
+          yield { type: 'error', code: 'provider_error', message: `${this.label}: ошибка провайдера.` };
           return;
         }
         const choice = parsed.choices?.[0];
@@ -251,7 +248,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         yield {
           type: 'error',
           code: 'stream_error',
-          message: `${this.label}: поток прерван. ${err instanceof Error ? redactSecrets(err.message) : ''}`.trim(),
+          message: `${this.label}: поток прерван.`,
           retryable: true,
         };
       }
@@ -336,21 +333,15 @@ export class AnthropicProvider implements ModelProvider {
         yield {
           type: 'error',
           code: 'network',
-          message: `Anthropic: не удалось подключиться. ${err instanceof Error ? redactSecrets(err.message) : ''}`.trim(),
+          message: 'Anthropic: не удалось подключиться.',
           retryable: true,
         };
       }
       return;
     }
     if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      let msg = detail;
-      try {
-        msg = JSON.parse(detail)?.error?.message ?? detail;
-      } catch {
-        // оставляем как есть
-      }
-      yield { type: 'error', ...friendlyHttpError('Anthropic', res.status, msg) };
+      await res.body?.cancel().catch(() => {});
+      yield { type: 'error', ...friendlyHttpError('Anthropic', res.status) };
       return;
     }
     if (!res.body) {
@@ -387,8 +378,7 @@ export class AnthropicProvider implements ModelProvider {
           }
           break;
         } else if (type === 'error') {
-          const msg = parsed.error?.message ?? 'неизвестная ошибка';
-          yield { type: 'error', code: 'provider_error', message: `Anthropic: ${redactSecrets(String(msg))}` };
+          yield { type: 'error', code: 'provider_error', message: 'Anthropic: ошибка провайдера.' };
           return;
         }
       }
@@ -397,7 +387,7 @@ export class AnthropicProvider implements ModelProvider {
         yield {
           type: 'error',
           code: 'stream_error',
-          message: `Anthropic: поток прерван. ${err instanceof Error ? redactSecrets(err.message) : ''}`.trim(),
+          message: 'Anthropic: поток прерван.',
           retryable: true,
         };
       }

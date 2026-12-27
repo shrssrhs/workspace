@@ -241,10 +241,15 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
   const copy = (s: string) => navigator.clipboard.writeText(s).then(() => notice(t('Скопировано', 'Copied')));
   function draft(s: string) {
     set(s);
-    sessionStorage.setItem(key, s);
+    if (s.includes('sk-or-')) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, s);
   }
   async function send(retry?: MessageDTO) {
     if (busy || (!retry && !text.trim())) return;
+    if (!retry && text.includes('sk-or-')) {
+      notice(t('Введите ключ в разделе OpenRouter, а не в чате.', 'Enter the key in OpenRouter settings, not here.'));
+      return;
+    }
     const modelIds = retry ? [retry.modelId!] : ids;
     if (
       modelIds.some((i) => models.find((m) => m.id === i)?.source === 'cloud') &&

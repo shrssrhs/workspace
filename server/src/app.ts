@@ -28,6 +28,7 @@ export interface BuildAppOptions {
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: opts.logger ?? (config.isTest ? false : { level: config.logLevel }),
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
     bodyLimit: 8 * 1024 * 1024,
     trustProxy: false,
   });
@@ -38,7 +39,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     const raw = typeof body === 'string' ? body : body.toString('utf8');
-    (req as unknown as { rawBody?: string }).rawBody = raw;
+    if (req.url.startsWith('/api/webhooks/')) (req as unknown as { rawBody?: string }).rawBody = raw;
     if (raw.trim() === '') {
       done(null, {});
       return;
@@ -52,6 +53,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
 
   app.addHook('onRequest', async (req) => {
+    if (config.openrouterOnly && req.headers.host !== new URL(config.publicUrl).host) {
+      throw new ApiError(403, 'host_mismatch', 'Используйте локальный адрес Workspace.');
+    }
     req.raw.setTimeout?.(0);
     const pathname = req.url.split('?')[0] ?? '/';
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -78,10 +82,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (config.env === 'production' && String(reply.getHeader('content-type') ?? '').includes('text/html')) {
+    if (String(reply.getHeader('content-type') ?? '').includes('text/html')) {
       reply.header(
         'Content-Security-Policy',
-        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        "default-src 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       );
     }
     return payload;
@@ -90,8 +94,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   app.setErrorHandler((err, req, reply) => {
     const { statusCode, body } = errorBody(err);
     if (statusCode >= 500) {
-      req.log.error({ err }, 'request failed');
-      if (!config.isTest) console.error('[api] 500:', err instanceof Error ? err.message : err);
+      req.log.error({ statusCode, method: req.method, route: req.routeOptions.url }, 'request failed');
     }
     if (reply.sent) return;
     reply.code(statusCode).send(body);

@@ -652,6 +652,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
       userContent = userMsg.content;
     } else {
       userContent = (body.content ?? '').trim();
+      if (userContent.includes('sk-or-')) throw new ApiError(400, 'possible_api_key', 'Укажите ключ в разделе OpenRouter, а не в чате.');
       if (!userContent) throw new ApiError(400, 'empty_message', 'Введите сообщение.');
       // Проверяем вложения до создания записей
       for (const a of body.attachments ?? []) {

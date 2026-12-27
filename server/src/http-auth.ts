@@ -109,6 +109,7 @@ export function clearSessionCookie(reply: FastifyReply): void {
 export function allowedOrigin(req: FastifyRequest): boolean {
   const origin = req.headers.origin;
   if (!origin) return true; // не-браузерные клиенты; cookie всё равно не отправят cross-site без CORS
+  if (config.openrouterOnly || config.env === 'production') return origin === new URL(config.publicUrl).origin;
   const allowed = new Set<string>();
   try {
     allowed.add(new URL(config.publicUrl).origin);

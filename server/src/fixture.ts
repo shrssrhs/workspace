@@ -4,8 +4,17 @@ import path from 'node:path';
 import { config } from './config.ts';
 import { DEMO } from '../../shared/demo.ts';
 
-const gitEnv = {
-  ...process.env,
+// Git does not need provider credentials, app secrets, user hooks or external filters.
+export const gitEnv = {
+  PATH: process.env.PATH ?? '',
+  SYSTEMROOT: process.env.SYSTEMROOT,
+  TEMP: process.env.TEMP,
+  TMP: process.env.TMP,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: 'core.hooksPath',
+  GIT_CONFIG_VALUE_0: process.platform === 'win32' ? 'NUL' : '/dev/null',
   GIT_TERMINAL_PROMPT: '0',
   GIT_AUTHOR_NAME: 'workspace fixture',
   GIT_AUTHOR_EMAIL: 'fixture@workspace.local',

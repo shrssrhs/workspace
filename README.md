@@ -8,6 +8,21 @@ Run a coding task, review the exact command before it runs, and download a Git p
 
 ![Workspace dashboard with the reading-list task, recent runs, and test balance](docs/screenshots/home-en.png)
 
+## Native Windows client
+
+For personal OpenRouter chat, use **Workspace Native**. This Rust/GPUI desktop app renders its own UI and connects directly over HTTPS. Read the [security review](docs/security-review.md) before adding a limited key.
+
+On Windows x64 install stable Rust (MSVC), Visual Studio C++ Build Tools and the Windows SDK including `fxc.exe`. From the repository root in PowerShell:
+
+```powershell
+cargo test --locked --manifest-path native/rust/Cargo.toml
+.\native\rust\install.ps1
+```
+
+Open **Workspace Native** from Start. The installer copies a development build to `%LOCALAPPDATA%\WorkspaceNative`. Close the app before reinstalling. The UI is in Russian. In **OpenRouter**, enter a dedicated key and select **Проверить и подключить**. The default model is `openrouter/free`. Confirm each send with a second click or Ctrl+Enter; it includes prior messages in that chat. Stop cancels the client request, not charges already incurred.
+
+The optional **Агенты** panel uses the separate local service below (`openrouter.cmd`, port 8788). Start the built-in demo, refresh its status, review the command, approve once or deny, then refresh for the diff and patch. Model comparison, machine management, rentals and expenses remain in the web client.
+
 ## Quick start
 
 Use **Node.js 22.24 LTS**, **pnpm 10**, and **Git**. From a fresh checkout:
@@ -34,7 +49,7 @@ This loopback-only instance stores chats and encrypted credentials under `~/.wor
 
 **Native iPhone client:** [SwiftUI project and installation instructions](native/ios/README.md). Chat directly with OpenRouter without a running PC. Requires iOS 17+ and Xcode for building and signing. The mobile web installation below is separate.
 
-**Windows:** after `pnpm build`, run `install-windows.cmd` to compile the small Windows launcher and add **Workspace** and **Workspace Phone** to Desktop and Start. Keep this checkout and its dependencies in place. Workspace starts the OpenRouter server if needed and opens a standalone Edge or Chrome window. Closing the window leaves the server running for phone access. The launcher uses the installed .NET Framework compiler and a local copy of Node.js.
+**Windows web launcher:** after `pnpm build`, run `install-windows.cmd` to compile the small Windows launcher and add **Workspace** and **Workspace Phone** to Desktop and Start. Keep this checkout and its dependencies in place. Workspace starts the OpenRouter server if needed and opens a standalone Edge or Chrome window. Closing the window leaves the server running for phone access. The launcher uses the installed .NET Framework compiler and a local copy of Node.js.
 
 **iPhone and Android:** sign in to Tailscale on the PC and phone with the same personal account. On Windows, open **Workspace Phone**. On other desktop systems, start `pnpm openrouter` and then `node scripts/phone.mjs`. Scan the displayed QR code and keep the terminal open. The code contains the private HTTPS address, not a password. Use **Profile → Install Workspace**, or:
 
