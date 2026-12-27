@@ -30,6 +30,17 @@ After building the client, run `pnpm openrouter` (Windows: `openrouter.cmd`). Op
 
 This loopback-only instance stores chats and encrypted credentials under `~/.workspace/openrouter`. It uses a shared local account, skips local runtime discovery, and disables rentals. Keep the data directory private. Removing a key here does not revoke it on OpenRouter. Quiet mode on port 8787 remains simulated.
 
+## Desktop and phone
+
+**Windows:** after `pnpm build`, run `install-windows.cmd` to compile the small Windows launcher and add **Workspace** and **Workspace Phone** to Desktop and Start. Keep this checkout and its dependencies in place. Workspace starts the OpenRouter server if needed and opens a standalone Edge or Chrome window. Closing the window leaves the server running for phone access. The launcher uses the installed .NET Framework compiler and a local copy of Node.js.
+
+**iPhone and Android:** sign in to Tailscale on the PC and phone with the same personal account. On Windows, open **Workspace Phone**. On other desktop systems, start `pnpm openrouter` and then `node scripts/phone.mjs`. Scan the displayed QR code and keep the terminal open. The code contains the private HTTPS address, not a password. Use **Profile → Install Workspace**, or:
+
+- iPhone: open in Safari → Share → Add to Home Screen → Open as Web App.
+- Android: open in Chrome → ⋮ → Add to Home screen → Install.
+
+The installed web app uses the PC's local account, including its chats, agent permissions and configured OpenRouter key. The PC must be awake and both devices connected to Tailscale. The gateway requires Tailscale HTTPS, an untagged personal PC, the same Tailscale login, and an unused Serve port 9443. It runs in the foreground; stop it with Ctrl+C. Do not expose the local server directly through a public tunnel.
+
 ## First run
 
 1. On **Home**, select **Run agent**. Keep the fixed scenario and the demo runner. The default 20-minute limit reserves $0.80 of the $1.00 task budget in test funds.

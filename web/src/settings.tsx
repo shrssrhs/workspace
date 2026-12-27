@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react';
+import { Install } from './install';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Download, Monitor, Plus, LogOut } from 'lucide-react';
 import { account, act, date, Modal, money, notice, Tabs, useData, useT } from './ui';
@@ -243,6 +244,7 @@ export function Profile() {
           {t('Выйти', 'Sign out')}
         </button>
       </div>
+      <Install />
       <section className="stack">
         <h2>{t('Настройки', 'Settings')}</h2>
         <Tabs
