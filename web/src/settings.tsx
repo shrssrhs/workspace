@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Download, Monitor, Plus, LogOut } from 'lucide-react';
 import { account, act, date, Modal, money, notice, Tabs, useData, useT } from './ui';
 import type { AppConfigDTO, DeviceDTO, UsageEntryDTO } from '../../shared/types';
@@ -146,6 +146,65 @@ export function Machines() {
     </div>
   );
 }
+export function OpenRouter() {
+  const t = useT();
+  const a = useContext(account);
+  const { data } = useData<AppConfigDTO>('config');
+  const provider = data?.providers.find((p) => p.id === 'openrouter');
+  const [busy, setBusy] = useState(false);
+  const path = 'providers/openrouter/key';
+  return (
+    <section className="stack narrow">
+      <h2>OpenRouter</h2>
+      {a.testAdapters ? (
+        <p>{t('В режиме TEST ключи отключены. Запустите openrouter.cmd и откройте http://127.0.0.1:8788/openrouter.',
+          'Keys are disabled in TEST. Run pnpm openrouter and open http://127.0.0.1:8788/openrouter.')}</p>
+      ) : !provider ? '…' : (
+        <>
+          {provider.keyHint && (
+            <>
+              <b className="ok">{t('Подключено', 'Connected')} · {provider.keyHint}</b>
+              <Link className="btn primary" to="/models/new?model=openrouter%2Ffree">
+                {t('Начать чат', 'Start chat')} · OpenRouter Free
+              </Link>
+              <small>{t('OpenRouter выбирает бесплатную модель. Доступность и лимиты зависят от провайдера.',
+                'OpenRouter selects a free model. Availability and rate limits vary.')}</small>
+            </>
+          )}
+          <p>{t('История чата и вложения передаются OpenRouter и выбранному провайдеру модели. Платные запросы списываются с вашего счёта OpenRouter.',
+            'OpenRouter and the model provider receive your chat history and attachments. Paid requests use your OpenRouter credits.')}</p>
+          <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">
+            {t('Создать API-ключ в OpenRouter', 'Create an OpenRouter API key')} ↗
+          </a>
+          <form className="stack" onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            const form = e.currentTarget;
+            setBusy(true);
+            const saved = await act(path, Object.fromEntries(new FormData(form)), 'PUT');
+            setBusy(false);
+            if (saved) {
+              form.reset();
+              notice(t('Ключ OpenRouter проверен и сохранён', 'OpenRouter key verified and saved'));
+            }
+          }}>
+            <input aria-label="OpenRouter API key" type="password" name="apiKey" autoComplete="off"
+              required disabled={busy} placeholder="sk-or-…" />
+            <small>{t('Проверка без отправки сообщений', 'Validation without sending a prompt')} · {provider.baseUrlHost}
+              {' · '}{t('Ключ хранится на сервере в зашифрованном виде.', 'Stored encrypted on the server.')}</small>
+            <button disabled={busy} className={provider.keyHint ? '' : 'primary'}>
+              {busy ? t('Проверка…', 'Checking…') : provider.keyHint ? t('Заменить ключ', 'Replace key') : t('Подключить OpenRouter', 'Connect OpenRouter')}
+            </button>
+          </form>
+          {provider.keyHint && <button disabled={busy} onClick={() => act(path, {}, 'DELETE')}>
+            {t('Удалить ключ из workspace', 'Remove key from workspace')}
+          </button>}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Profile() {
   const t = useT(),
     a = useContext(account),
@@ -291,7 +350,8 @@ export function Profile() {
             'Keys are validated by providers and encrypted on server. Calls may incur charges.',
           )}
         </small>
-        {c?.providers.map((p) => (
+        <OpenRouter />
+        {!a.testAdapters && c?.providers.filter((p) => p.id !== 'openrouter').map((p) => (
           <form
             className="stack"
             key={p.id}

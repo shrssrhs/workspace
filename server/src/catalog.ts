@@ -21,7 +21,17 @@ export interface CloudModelSeed {
   pricing: { inputPerMillionMicros: number | null; outputPerMillionMicros: number | null };
 }
 
-export const CLOUD_MODELS: CloudModelSeed[] = [
+const seeds: CloudModelSeed[] = [
+  {
+    id: 'openrouter/free',
+    provider: 'openrouter',
+    providerLabel: 'OpenRouter',
+    family: 'Free Router',
+    label: 'OpenRouter Free',
+    description: 'OpenRouter выбирает доступную бесплатную модель для каждого запроса. Действуют лимиты провайдера.',
+    capabilities: { vision: false, tools: false, streaming: true, contextWindow: null, maxOutputTokens: 2048 },
+    pricing: { inputPerMillionMicros: 0, outputPerMillionMicros: 0 },
+  },
   {
     id: 'gpt-4.1-mini',
     provider: 'openai',
@@ -80,7 +90,7 @@ export const CLOUD_MODELS: CloudModelSeed[] = [
     label: 'Llama 3.3 70B Instruct',
     description: 'Открытая модель через OpenRouter; без анализа изображений.',
     capabilities: { vision: false, tools: true, streaming: true, contextWindow: 131_072, maxOutputTokens: 4096 },
-    pricing: { inputPerMillionMicros: 120_000, outputPerMillionMicros: 300_000 },
+    pricing: { inputPerMillionMicros: 590_000, outputPerMillionMicros: 790_000 },
   },
   {
     id: 'mistralai/mistral-small-3.2-24b-instruct',
@@ -88,13 +98,15 @@ export const CLOUD_MODELS: CloudModelSeed[] = [
     providerLabel: 'OpenRouter',
     family: 'Mistral Small',
     label: 'Mistral Small 3.2 24B',
-    description: 'Цена в каталоге не подтверждена — показывается как «Нет данных».',
+    description: 'Компактная мультимодальная модель Mistral через OpenRouter.',
     capabilities: { vision: true, tools: false, streaming: true, contextWindow: 128_000, maxOutputTokens: 4096 },
-    pricing: { inputPerMillionMicros: null, outputPerMillionMicros: null },
+    pricing: { inputPerMillionMicros: 75_000, outputPerMillionMicros: 200_000 },
   },
 ];
 
-export const PROVIDERS = [
+export const CLOUD_MODELS = seeds.filter((m) => !config.openrouterOnly || m.provider === 'openrouter');
+
+const providers = [
   {
     id: 'openai',
     label: 'OpenAI',
@@ -118,6 +130,8 @@ export const PROVIDERS = [
   },
 ] as const;
 
+export const PROVIDERS = providers.filter((p) => !config.openrouterOnly || p.id === 'openrouter');
+
 export function providerInfo(id: string) {
   return PROVIDERS.find((p) => p.id === id);
 }
@@ -126,8 +140,8 @@ export function cloudModelPricing(seed: CloudModelSeed): ModelPricing {
   return {
     inputPerMillionMicros: seed.pricing.inputPerMillionMicros,
     outputPerMillionMicros: seed.pricing.outputPerMillionMicros,
-    source: CATALOG_SOURCE,
-    updatedAt: CATALOG_UPDATED_AT,
+    source: seed.provider === 'openrouter' ? 'https://openrouter.ai/api/v1/models' : CATALOG_SOURCE,
+    updatedAt: seed.provider === 'openrouter' ? '2026-12-27' : CATALOG_UPDATED_AT,
     note:
       seed.pricing.inputPerMillionMicros === null
         ? 'Провайдер не передал подтверждённую цену'
@@ -320,5 +334,6 @@ export async function discoverOllama(signal?: AbortSignal): Promise<LocalRuntime
 }
 
 export async function discoverLocal(signal?: AbortSignal): Promise<LocalRuntimeStatus[]> {
+  if (config.openrouterOnly) return [];
   return Promise.all([discoverLmStudio(signal), discoverOllama(signal)]);
 }

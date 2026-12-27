@@ -24,6 +24,12 @@ Open **[http://127.0.0.1:8787](http://127.0.0.1:8787)**. The **TEST** label conf
 
 On Windows, double-click `quiet.cmd` to restart an existing build. Press `Ctrl+C` in the server terminal to stop it.
 
+## Chat with OpenRouter
+
+After building the client, run `pnpm openrouter` (Windows: `openrouter.cmd`). Open [Connect OpenRouter](http://127.0.0.1:8788/openrouter), [create a personal key](https://openrouter.ai/settings/keys), paste it into the password field, and select **Connect OpenRouter**. The server checks `/api/v1/key` without sending a prompt. Select **Start chat · OpenRouter Free**. The free router chooses an available model and is subject to provider limits. You can select a paid model from the chat dropdown; OpenRouter bills your account directly.
+
+This loopback-only instance stores chats and encrypted credentials under `~/.workspace/openrouter`. It uses a shared local account, skips local runtime discovery, and disables rentals. Keep the data directory private. Removing a key here does not revoke it on OpenRouter. Quiet mode on port 8787 remains simulated.
+
 ## First run
 
 1. On **Home**, select **Run agent**. Keep the fixed scenario and the demo runner. The default 20-minute limit reserves $0.80 of the $1.00 task budget in test funds.

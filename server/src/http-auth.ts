@@ -5,8 +5,8 @@ import { ApiError } from './errors.ts';
 import { newId, nowIso, randomToken, sha256 } from './ids.ts';
 import { getAccountRow, type AccountRow } from './accounts.ts';
 
-export const SESSION_COOKIE = 'ws_session';
-export const LOGGED_OUT_COOKIE = 'ws_logged_out';
+export const SESSION_COOKIE = config.openrouterOnly ? 'ws_router_session' : 'ws_session';
+export const LOGGED_OUT_COOKIE = config.openrouterOnly ? 'ws_router_logged_out' : 'ws_logged_out';
 export const CSRF_HEADER = 'x-workspace-client';
 
 export interface SessionRow {

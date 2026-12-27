@@ -14,6 +14,7 @@
     "build": "tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.server.json --noEmit && vite build",
     "start": "tsx server/src/index.ts",
     "quiet": "tsx scripts/quiet.ts",
+    "openrouter": "tsx scripts/openrouter.ts",
     "demo": "pnpm build && pnpm start",
     "db:migrate": "tsx server/src/migrate.ts",
     "utility": "node --experimental-strip-types cli/workspace-agent.mjs",

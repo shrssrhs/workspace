@@ -17,7 +17,7 @@ On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply t
 
 ## Verified with test adapters
 
-[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **7/7** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches.
+[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **8/8** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches.
 
 | Check | Coverage |
 | --- | --- |
@@ -26,6 +26,7 @@ On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply t
 | Authorization and approvals | Account isolation, origin rejection, Free concurrency limit, reservation, expired request, changed hash, and conflicting decisions |
 | Test payments | Signature rejection, duplicate delivery, Plus plan change, and CSV export |
 | Cloud protocols | Simulated OpenAI, Anthropic, and OpenRouter streams, token accounting, and hold release |
+| OpenRouter personal key | Simulated key rejection, encrypted storage, authenticated chat, removal and blocked reuse |
 | Device protocol | Synthetic claim, confirmation, one-time task delivery, duplicate result rejection, and revocation |
 | Rental lifecycle | Simulated quote, hold, duplicate creation rejection, confirmed stop, and settlement |
 

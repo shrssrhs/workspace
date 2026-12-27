@@ -17,7 +17,7 @@ These are the design and API documents consulted during implementation. For what
 - [Anthropic: Streaming messages](https://docs.anthropic.com/en/api/messages-streaming)
 - [OpenRouter: Streaming](https://openrouter.ai/docs/api-reference/streaming)
 
-These pages describe streaming behavior. They do not validate the prices in the bundled catalog.
+These pages describe streaming behavior. The four OpenRouter listings and their input/output rates were checked against the [public model catalog](https://openrouter.ai/api/v1/models) on 2026-12-27. Actual charges may vary by route.
 
 ## Daytona
 

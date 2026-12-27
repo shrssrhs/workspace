@@ -106,6 +106,9 @@ function friendlyHttpError(providerLabel: string, status: number, detail: string
       retryable: false,
     };
   }
+  if (status === 402) {
+    return { code: 'insufficient_credits', message: `${providerLabel}: недостаточно средств или исчерпан лимит ключа. Проверьте баланс у провайдера.`, retryable: false };
+  }
   if (status === 429) {
     return { code: 'rate_limited', message: `${providerLabel}: превышен лимит запросов (429). Попробуйте позже.`, retryable: true };
   }
@@ -162,7 +165,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
   }
 
   async *stream(input: ModelRequest, signal: AbortSignal, opts: StreamOptions): AsyncIterable<ModelEvent> {
-    const baseUrl = (opts.baseUrl ?? config.openaiBaseUrl).replace(/\/$/, '');
+    const baseUrl = (opts.baseUrl ?? (this.id === 'openrouter' ? config.openrouterBaseUrl : config.openaiBaseUrl)).replace(/\/$/, '');
     const body: Record<string, unknown> = {
       model: input.modelId,
       messages: input.messages.map((m) => ({ role: m.role, content: openAiContent(m.content) })),
@@ -435,12 +438,18 @@ export async function validateProviderKey(
       });
     } else {
       const base = providerId === 'openai' ? config.openaiBaseUrl : config.openrouterBaseUrl;
-      res = await fetch(`${base}/models`, {
+      res = await fetch(`${base}/${providerId === 'openrouter' ? 'key' : 'models'}`, {
         headers: { authorization: `Bearer ${apiKey}` },
         signal: ctrl.signal,
       });
     }
-    if (res.ok) return { ok: true };
+    if (res.ok) {
+      if (providerId === 'openrouter') {
+        const payload = await res.json() as { data?: { label?: unknown } } | null;
+        if (typeof payload?.data?.label !== 'string') return { ok: false, message: 'OpenRouter не подтвердил ключ.' };
+      }
+      return { ok: true };
+    }
     if (res.status === 401 || res.status === 403) {
       return { ok: false, message: 'Провайдер отклонил ключ. Проверьте, что ключ активен и имеет доступ к API.' };
     }

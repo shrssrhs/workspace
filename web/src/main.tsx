@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { account, useT, api, useData, act, notice, qc, Toast, Modal, money, date } from './ui';
 import { Agents, NewRun, Session, Clock, RunLink, status } from './runs';
-import { Profile, Machines } from './settings';
+import { Profile, Machines, OpenRouter } from './settings';
 import type { HomeDTO, LiveDTO, NotificationDTO } from '../../shared/types';
 import '@fontsource-variable/inter';
 import './style.css';
@@ -362,6 +362,7 @@ function Shell() {
             <Route path="/models/:page?" element={<Models key={pathname} />} />
             <Route path="/machines/:page?" element={<Machines />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/openrouter" element={<OpenRouter />} />
             <Route path="*" element={<Link to="/">workspace</Link>} />
           </Routes>
         </Suspense>

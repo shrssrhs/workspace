@@ -36,6 +36,7 @@ export default function Models() {
   const { page } = useParams(),
     nav = useNavigate(),
     t = useT();
+  const testMode = useContext(account).testAdapters;
   const [q, search] = useState(''),
     [archive, setArchive] = useState(false),
     [scope, select] = useState('Local'),
@@ -69,6 +70,11 @@ export default function Models() {
           {t('Чат', 'Chat')}
         </Link>
       </div>
+      {!testMode && <Link className="btn" to="/openrouter">
+        {d.cloud.some(m => m.provider === 'openrouter' && m.modes?.byok)
+          ? t('OpenRouter · подключено', 'OpenRouter · connected')
+          : t('Подключить OpenRouter', 'Connect OpenRouter')}
+      </Link>}
       <input type="search" placeholder={t('Поиск', 'Search')} value={q} onChange={(e) => search(e.target.value)} />
       {catalog ? (
         <>
@@ -160,7 +166,7 @@ export default function Models() {
                       {t('Новый чат', 'New chat')}
                     </Link>
                   ) : (
-                    m.source === 'cloud' && <Link to="/profile">{t('Подключить ключ', 'Connect key')} →</Link>
+                    m.source === 'cloud' && <Link to={m.provider === 'openrouter' ? '/openrouter' : '/profile'}>{t('Подключить ключ', 'Connect key')} →</Link>
                   )}
                 </section>
               );
@@ -225,7 +231,8 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
   const rows = messages ?? data?.messages ?? [];
   const ids = selection ??
     data?.conversation.comparison ?? [
-      data?.conversation.modelId || new URLSearchParams(location.search).get('model') || models[0].id,
+      data?.conversation.modelId || new URLSearchParams(location.search).get('model') ||
+      (!id && models.find(m => m.id === 'openrouter/free' && m.modes?.byok)?.id) || models[0].id,
     ];
   const selected = ids.map((i) => models.find((m) => m.id === i));
   const [modes, setModes] = useState<Record<string, string>>({});

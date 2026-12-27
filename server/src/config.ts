@@ -32,6 +32,7 @@ const dataDir = path.isAbsolute(dataDirRaw) ? dataDirRaw : path.resolve(ROOT_DIR
 const testAdapters=bool('TEST_ADAPTERS',false)
 export const config = {
   testAdapters,
+  openrouterOnly: bool('OPENROUTER_ONLY', false),
   rootDir: ROOT_DIR,
   env: process.env.NODE_ENV || 'development',
   isTest: process.env.NODE_ENV === 'test',

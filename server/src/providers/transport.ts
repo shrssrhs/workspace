@@ -2,12 +2,21 @@ import { config } from '../config.ts';
 
 // In adapter mode the network branch is unreachable, even for a missing fixture.
 export function request(url: string, init?: RequestInit): Promise<Response> {
-  if (!config.testAdapters) return fetch(url, { ...init, redirect: 'error' });
+  if (!config.testAdapters) {
+    if (config.openrouterOnly && !['https://openrouter.ai/api/v1/key', 'https://openrouter.ai/api/v1/chat/completions'].includes(url))
+      throw Error('Only OpenRouter is enabled');
+    return fetch(url, { ...init, redirect: 'error' });
+  }
   return fixture(url, init);
 }
 async function fixture(url: string, init?: RequestInit) {
   const path = new URL(url).pathname;
   const body = JSON.parse(String(init?.body ?? '{}'));
+  if (config.isTest && path.endsWith('/key')) {
+    return new Headers(init?.headers).get('authorization') === 'Bearer fixture-router-key'
+      ? Response.json({data:{label:'fixture'}})
+      : new Response(null, {status:401});
+  }
   if (path.endsWith('/api/v0/models'))
     return Response.json({
       data: [{ id: 'test-lm', type: 'llm', state: 'not-loaded', max_context_length: 4096 }],
@@ -16,7 +25,9 @@ async function fixture(url: string, init?: RequestInit) {
     return Response.json({ models: [{ name: 'test-ollama', details: { family: 'fixture' } }] });
   if (path.endsWith('/api/ps')) return Response.json({ models: [] });
   if (path.endsWith('/models')) return new Response(null, { status: 403 });
-  if (config.isTest && body.model === 'gpt-4.1-mini' && path.endsWith('/chat/completions')) {
+  if (config.isTest && (body.model === 'gpt-4.1-mini' ||
+      (body.model === 'openrouter/free' && new Headers(init?.headers).get('authorization') === 'Bearer fixture-router-key')) &&
+      path.endsWith('/chat/completions')) {
     return new Response(
       'data: {"choices":[{"delta":{"content":"Test transport"}}]}\n\ndata: {"usage":{"prompt_tokens":20,"completion_tokens":5},"choices":[]}\n\ndata: [DONE]\n\n',
     );

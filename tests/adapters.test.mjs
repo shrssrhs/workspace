@@ -96,6 +96,28 @@ test('isolated model transports · SSE, NDJSON, failed column, branch', async ()
   await api(path, {}, 200, 'DELETE');
   await api(path, undefined, 404);
 });
+test('OpenRouter personal key: reject, encrypt, stream, remove and block reuse', async () => {
+  const path = 'providers/openrouter/key';
+  const apiKey = 'fixture-router-key';
+  await api(path, {apiKey:'invalid-key'}, 422, 'PUT');
+  const saved = await api(path, {apiKey}, 200, 'PUT');
+  assert.equal(saved.validated, true);
+  assert.ok(!JSON.stringify(saved).includes(apiKey));
+  const credential = get("SELECT key_ciphertext FROM provider_credentials WHERE provider='openrouter'");
+  assert.ok(!credential.key_ciphertext.includes(apiKey));
+  const modelId = 'openrouter/free';
+  const {conversation} = await api('conversations', {modelId}, 201);
+  const send = () => api(`conversations/${conversation.id}/messages/stream`, {
+    content:'hello', modelIds:[modelId], modes:{[modelId]:'byok'},
+  });
+  const events = await send();
+  assert.ok(!JSON.stringify(events).includes(apiKey));
+  const done = events.find(e => e.type === 'done');
+  assert.equal(done?.message.content, 'Test transport');
+  assert.equal(done.message.costSource, 'byok');
+  await api(path, {}, 200, 'DELETE');
+  assert.equal((await send()).find(e => e.type === 'error')?.error.code, 'key_required');
+});
 test('account isolation, origin, reserves, Free, immutable approvals', async () => {
   await api('runs', task, 403, 'POST', { origin: 'https://invalid.example' });
   await api('runs', { ...task, budgetMicros: 5 }, 422);
