@@ -652,9 +652,9 @@ summary::-webkit-details-marker {
 .model-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer:has(.model-picker) { z-index: 15; }
 .model-picker { position: fixed; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; border: 1px solid #393940; background: #19191e; box-shadow: 0 12px 36px #0007; color: #eee; }
-.model-logo { width: 34px; height: 34px; flex: none; object-fit: contain; }
+.model-logo { width: 28px; height: 28px; flex: none; object-fit: contain; }
 i.model-logo { display: grid; place-items: center; font: 600 14px system-ui; background: #393650; color: #e1d9ff; border-radius: 10px; }
-.model-trigger .model-logo { width: 26px; height: 26px; }
+.model-trigger .model-logo { width: 22px; height: 22px; }
 .model-trigger span { flex: 1; text-align: left; }
 .picker-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; max-height: 324px; scrollbar-width: thin; }
 .picker-results button { display: flex; align-items: center; text-align: left; width: 100%; gap: 12px; padding: 8px; height: 54px; border: 0; background: transparent; content-visibility: auto; contain-intrinsic-size: auto 54px; }

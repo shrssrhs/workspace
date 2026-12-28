@@ -437,7 +437,7 @@ impl Workspace {
                                     .bg(rgb(if selected { 0x303037 } else { 0x19191e }))
                                     .hover(|e| e.bg(rgb(0x34343a)))
                                     .cursor_pointer()
-                                    .child(logo(&m.id, 34.))
+                                    .child(logo(&m.id, 28.))
                                     .child(
                                         div()
                                             .min_w_0()
@@ -875,7 +875,7 @@ impl Workspace {
                 .hover(|e| e.bg(rgb(EDGE)))
                 .min_w_0()
                 .max_w(px(325.))
-                .child(logo(&chat.model, 26.))
+                .child(logo(&chat.model, 22.))
                 .child(div().truncate().child(short_name(name).to_owned()))
                 .child(note(if self.page == Page::Catalog {
                     "▴"
