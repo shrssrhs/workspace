@@ -630,7 +630,9 @@ summary::-webkit-details-marker {
   padding: 7px 11px;
   color: var(--secondary);
 }
+.stack:has(> .composer) { min-height: calc(100dvh - 158px - env(safe-area-inset-bottom)); }
 .composer {
+  margin-top: auto;
   position: sticky;
   bottom: 12px;
   box-shadow: 0 -10px 24px #0007;
@@ -648,13 +650,21 @@ summary::-webkit-details-marker {
 }
 .model-trigger { flex: 1 1 150px; min-width: 0; justify-content: space-between; }
 .model-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.modal:has(.picker-results) { width: min(580px, 96vw); max-height: 88dvh; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
-.picker-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 54dvh; }
-.picker-results button { display: grid; text-align: left; width: 100%; justify-content: stretch; gap: 4px; padding: 12px; border: 0; background: transparent; }
-.picker-results :is(b,small) { overflow-wrap: anywhere; white-space: normal; }
-.picker-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.composer:has(.model-picker) { z-index: 15; }
+.model-picker { position: fixed; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; border: 1px solid #393940; background: #19191e; box-shadow: 0 12px 36px #0007; color: #eee; }
+.model-logo { width: 34px; height: 34px; flex: none; object-fit: contain; }
+i.model-logo { display: grid; place-items: center; font: 600 14px system-ui; background: #393650; color: #e1d9ff; border-radius: 10px; }
+.model-trigger .model-logo { width: 26px; height: 26px; }
+.model-trigger span { flex: 1; text-align: left; }
+.picker-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; max-height: 324px; scrollbar-width: thin; }
+.picker-results button { display: flex; align-items: center; text-align: left; width: 100%; gap: 12px; padding: 8px; height: 54px; border: 0; background: transparent; content-visibility: auto; contain-intrinsic-size: auto 54px; }
+.picker-results span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-results small { color: #92dcb1; }
+.picker-filters { display: flex; gap: 6px; align-items: center; }
+.picker-filters button { padding: 5px 10px; background: transparent; }
+.picker-filters small { margin-left: auto; }
 .picker-filters [aria-pressed=true], .picker-results [aria-pressed=true], .picker-results button:hover { background: #ffffff18; }
-.modal:has(.picker-results) input { font-size: 16px; }
+.model-picker input { font-size: 16px; flex: 1; min-width: 0; }
 body:has(.mini) .composer {
   position: static;
 }

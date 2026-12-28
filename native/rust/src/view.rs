@@ -7,6 +7,52 @@ const EDGE: u32 = 0x2b2b32;
 const INK: u32 = 0xf6f6f7;
 const MUTED: u32 = 0xa5a5ae;
 
+fn logo(id: &str, side: f32) -> Div {
+    use std::sync::{Arc, LazyLock};
+    static LOGOS: LazyLock<std::collections::HashMap<&str, Arc<Image>>> = LazyLock::new(|| {
+        let files: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/logos.rs"));
+        files
+            .iter()
+            .map(|&(key, bytes)| {
+                (
+                    key,
+                    Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())),
+                )
+            })
+            .collect()
+    });
+    let (provider, model) = id
+        .trim_start_matches('~')
+        .split_once('/')
+        .unwrap_or((id, ""));
+    let key = match provider {
+        "google" if model.starts_with("gemma") => "gemma",
+        "meta-llama" => "meta",
+        "bytedance-seed" => "bytedance",
+        p => p,
+    };
+    let icon = div()
+        .size(px(side))
+        .flex_shrink_0()
+        .flex()
+        .justify_center()
+        .items_center();
+    if let Some(image) = LOGOS.get(key) {
+        icon.child(img(image.clone()).size_full())
+    } else {
+        icon.rounded_lg()
+            .bg(rgb(0x393650))
+            .text_color(rgb(0xe1d9ff))
+            .text_size(px(side * 0.46))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(key.chars().take(2).collect::<String>().to_uppercase())
+    }
+}
+
+fn short_name(name: &str) -> &str {
+    name.split_once(": ").map_or(name, |(_, title)| title)
+}
+
 fn col() -> Div {
     div().flex().flex_col().gap_3()
 }
@@ -338,8 +384,7 @@ impl Workspace {
     fn catalog(&self, cx: &mut Context<Self>) -> Div {
         let q = self.search.read(cx).value().trim().to_lowercase();
         let mut filters = row();
-        for (i, title) in ["Все", "Free", "Vision", "★ Избранное"].iter().enumerate()
-        {
+        for (i, title) in ["Все", "Free", "Vision", "★"].iter().enumerate() {
             filters = filters.child(
                 button(
                     ("filter", i),
@@ -348,115 +393,141 @@ impl Workspace {
                     self.filter == i as u8,
                     cx,
                 )
-                .h(px(32.)),
+                .h(px(27.)),
             );
         }
-        let mut list = col()
-            .gap_1()
-            .flex_1()
-            .min_h_0()
-            .id("models")
-            .track_scroll(&self.model_scroll)
-            .overflow_y_scroll();
-        let mut count = 0;
+        let mut indices = Vec::with_capacity(self.models.len());
         for (i, m) in self.models.iter().enumerate() {
-            let fav = self.favorites.contains(&m.id);
             if !(match self.filter {
                 1 => m.free,
                 2 => m.vision,
-                3 => fav,
+                3 => self.favorites.contains(&m.id),
                 _ => true,
-            }) || !(m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q))
+            }) || !m.search.contains(&q)
             {
                 continue;
             }
-            count += 1;
-            let selected = self.chats[self.active].model == m.id || self.compare.contains(&m.id);
-            list = list.child(
-                row()
-                    .flex_shrink_0()
-                    .child(
+            indices.push(i);
+        }
+        let count = indices.len();
+        let list = uniform_list(
+            "model-list",
+            count,
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|position| {
+                        let i = indices[position];
+                        let m = &this.models[i];
+                        let selected =
+                            this.chats[this.active].model == m.id || this.compare.contains(&m.id);
+                        let favorite = this.favorites.contains(&m.id);
                         row()
-                            .id(("choose", i))
-                            .min_w_0()
-                            .flex_1()
-                            .rounded_lg()
-                            .px_3()
-                            .py_2()
-                            .cursor_pointer()
-                            .bg(rgb(if selected { EDGE } else { PANEL }))
-                            .hover(|el| el.bg(rgb(0x313137)))
+                            .h(px(54.))
+                            .w_full()
+                            .gap_1()
                             .child(
-                                col()
-                                    .gap_1()
+                                row()
+                                    .id(("choose", i))
+                                    .h(px(50.))
+                                    .rounded_lg()
+                                    .px_2()
+                                    .gap_3()
                                     .min_w_0()
                                     .flex_1()
-                                    .child(div().truncate().child(format!(
-                                        "{}{}",
-                                        if selected { "✓  " } else { "" },
-                                        m.name
-                                    )))
-                                    .child(note(m.id.clone()).truncate()),
+                                    .bg(rgb(if selected { 0x303037 } else { 0x19191e }))
+                                    .hover(|e| e.bg(rgb(0x34343a)))
+                                    .cursor_pointer()
+                                    .child(logo(&m.id, 34.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(short_name(&m.name).to_owned()),
+                                    )
+                                    .when(m.free, |e| {
+                                        e.child(note("Free").text_color(rgb(0x92dcb1)))
+                                    })
+                                    .when(selected, |e| e.child("✓"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.command(Command::Model(i), window, cx)
+                                    })),
                             )
-                            .child(note(m.details.clone()).flex_shrink_0())
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.command(Command::Model(i), w, cx)
-                            })),
-                    )
-                    .child(button(
-                        ("favorite", i),
-                        if fav { "★" } else { "☆" },
-                        Command::Favorite(i),
-                        false,
-                        cx,
-                    )),
-            );
-        }
-        if count == 0 && !self.catalog_busy {
-            list = list.child(note(
-                "Нет совпадений. Измените фильтр или обновите каталог.",
-            ));
-        }
+                            .child(
+                                button(
+                                    ("star", i),
+                                    if favorite { "★" } else { "☆" },
+                                    Command::Favorite(i),
+                                    false,
+                                    cx,
+                                )
+                                .w(px(32.))
+                                .px_0()
+                                .text_size(px(19.))
+                                .bg(rgb(0x19191e))
+                                .text_color(rgb(if favorite { INK } else { MUTED })),
+                            )
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(self.model_scroll.clone())
+        .flex_1()
+        .min_h_0()
+        .w_full();
         col()
-            .flex_1()
-            .min_h_0()
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .w(px(430.))
+            .max_w_full()
+            .max_h_full()
+            .h(px(104. + 54. * count.clamp(1, 6) as f32))
+            .p_3()
+            .gap_2()
+            .rounded_xl()
+            .bg(rgb(0x19191e))
+            .border_1()
+            .border_color(rgb(0x393940))
+            .shadow_lg()
+            .occlude()
             .child(
                 row()
-                    .justify_between()
-                    .child(heading(if self.comparing {
-                        "Добавить для сравнения"
-                    } else {
-                        "Модели"
-                    }))
+                    .child(div().flex_1().child(Input::new(&self.search)))
                     .child(
-                        row()
-                            .child(button(
-                                "refresh-models",
-                                "Обновить",
-                                Command::Reload,
-                                false,
-                                cx,
-                            ))
-                            .child(button(
-                                "close-list",
-                                if self.agent_picker {
-                                    "К агентам"
-                                } else {
-                                    "К чату"
-                                },
-                                Command::Back,
-                                false,
-                                cx,
-                            )),
+                        button("close-list", "×", Command::Back, false, cx)
+                            .h(px(32.))
+                            .text_lg(),
                     ),
             )
-            .child(note(self.catalog_status()))
-            .child(Input::new(&self.search))
-            .child(filters)
-            .child(note(format!(
-                "Найдено: {count}    /    Контекст   ·   вход / выход за 1 млн токенов, USD"
-            )))
-            .child(list)
+            .child(
+                filters
+                    .child(div().flex_1())
+                    .child(note(if self.catalog_busy {
+                        "…".into()
+                    } else {
+                        count.to_string()
+                    }))
+                    .child(
+                        button("refresh-models", "↻", Command::Reload, false, cx)
+                            .h(px(27.))
+                            .text_lg(),
+                    ),
+            )
+            .when(count == 0, |e| {
+                e.child(
+                    note(if self.catalog_busy {
+                        "Загрузка…"
+                    } else if self.catalog_error {
+                        "Нет связи с OpenRouter"
+                    } else {
+                        "Ничего не найдено"
+                    })
+                    .p_2(),
+                )
+            })
+            .when(count > 0, |e| e.child(list))
     }
 
     fn dashboard(&self, name: &'static str, cx: &mut Context<Self>) -> Div {
@@ -795,16 +866,23 @@ impl Workspace {
             .model(&chat.model)
             .map_or(chat.model.as_str(), |m| m.name.as_str());
         let mut models = row().child(
-            button(
-                "selector",
-                format!("{name}   ▾"),
-                Command::Catalog,
-                false,
-                cx,
-            )
-            .min_w_0()
-            .flex_1()
-            .justify_start(),
+            row()
+                .id("selector")
+                .h(px(38.))
+                .px_2()
+                .rounded_lg()
+                .cursor_pointer()
+                .hover(|e| e.bg(rgb(EDGE)))
+                .min_w_0()
+                .max_w(px(325.))
+                .child(logo(&chat.model, 26.))
+                .child(div().truncate().child(short_name(name).to_owned()))
+                .child(note(if self.page == Page::Catalog {
+                    "▴"
+                } else {
+                    "▾"
+                }))
+                .on_click(cx.listener(|this, _, w, cx| this.command(Command::Catalog, w, cx))),
         );
         if self.compare.len() < 2 {
             models = models.child(button(
@@ -849,7 +927,7 @@ impl Workspace {
             .id("conversation")
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
-        if chat.messages.is_empty() {
+        if chat.messages.is_empty() && self.page != Page::Catalog {
             body = body
                 .justify_center()
                 .items_center()
@@ -932,17 +1010,32 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .child(top)
-            .child(models)
             .when(!self.compare.is_empty(), |el| {
                 el.child(note(format!(
                     "Сравнение: {}   ·   В историю войдёт один ответ",
                     self.compare.join("  / ")
                 )))
             })
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .child(body)
+                    .when(self.page == Page::Catalog, |el| {
+                        el.child(div().absolute().inset_0().occlude().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, w, cx| this.command(Command::Back, w, cx)),
+                        ))
+                        .child(self.catalog(cx))
+                    }),
+            )
             .child(
                 card()
                     .p_3()
+                    .child(models)
                     .when(!self.images.is_empty(), |el| {
                         el.child(
                             note(
@@ -956,9 +1049,20 @@ impl Workspace {
                         )
                     })
                     .child(
-                        Input::new(&self.draft)
-                            .appearance(false)
-                            .disabled(self.streaming),
+                        div()
+                            .when(self.page == Page::Catalog, |el| {
+                                el.on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, w, cx| {
+                                        this.command(Command::Back, w, cx)
+                                    }),
+                                )
+                            })
+                            .child(
+                                Input::new(&self.draft)
+                                    .appearance(false)
+                                    .disabled(self.streaming),
+                            ),
                     )
                     .child(
                         row()
@@ -978,9 +1082,10 @@ impl Workspace {
                                 if self.model(&chat.model).is_some_and(|m| m.free)
                                     && self.compare.is_empty()
                                 {
-                                    "Free   /   действуют лимиты провайдера"
+                                    "Free   /   лимиты провайдера".to_string()
                                 } else {
-                                    "Оплата с баланса OpenRouter"
+                                    self.model(&chat.model)
+                                        .map_or("OpenRouter".to_string(), |m| m.details.clone())
                                 },
                             ))
                             .child(send),
@@ -1166,7 +1271,7 @@ impl Render for Workspace {
         let content = match self.page {
             Page::History => self.history(cx),
             Page::Home => self.home(cx),
-            Page::Catalog => self.catalog(cx),
+            Page::Catalog => self.chat(cx),
             Page::Panel(name) => self.dashboard(name, cx),
             Page::Shared => self.dashboard("conversation", cx),
             Page::Chat => self.chat(cx),
@@ -1192,6 +1297,11 @@ impl Render for Workspace {
             .font_family("Segoe UI")
             .text_size(px(15.))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if this.page == Page::Catalog && ev.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.command(Command::Back, window, cx);
+                    return;
+                }
                 if ev.keystroke.modifiers.control
                     && ev.keystroke.key == "enter"
                     && this.page == Page::Chat

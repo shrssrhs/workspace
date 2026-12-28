@@ -1,4 +1,4 @@
-import { useContext, useState, useEffect, useRef } from 'react';
+import { useContext, useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Archive,
@@ -21,7 +21,7 @@ import katex from 'rehype-katex';
 import highlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
-import { account, act, api, date, headers, money, notice, refresh, Tabs, useData, useT, Modal, qc } from './ui';
+import { account, act, api, date, headers, money, notice, refresh, Tabs, useData, useT, qc } from './ui';
 import type { ConversationDTO, LocalRuntimeStatus, MessageDTO, ModelDescriptor } from '../../shared/types';
 type Catalog = {
   catalog: {source:string; stale?:boolean; updatedAt:string|null};
@@ -45,26 +45,63 @@ function CatalogStatus({data}:{data:Catalog}) {
       finally {setLoading(false);}
     }}>{loading?'…':t('Обновить','Refresh')}</button></div>
 }
+const logos=import.meta.glob<string>('./logos/*.png',{eager:true,import:'default',query:'?url'});
+function ModelLogo({id}:{id:string}) {
+  const [provider,model]=id.replace(/^~/,'').split('/');
+  const key=provider==='google'&&model?.startsWith('gemma')?'gemma':provider==='meta-llama'?'meta':provider==='bytedance-seed'?'bytedance':provider;
+  const src=logos[`./logos/${key}.png`];
+  return src?<img className="model-logo" alt="" src={src}/>:<i className="model-logo" aria-hidden>{key.slice(0,2).toUpperCase()}</i>;
+}
 function Picker({models,ids,index,choose,close}:{models:ModelDescriptor[];ids:string[];index:number;choose:(id:string)=>void;close:()=>void}) {
   const t=useT(), [q,search]=useState(''), [filter,set]=useState(''), {data}=useData<Catalog>('models');
+  const card=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const el=card.current!, composer=el.parentElement!, viewport=window.visualViewport;
+    function position(){
+      const r=composer.getBoundingClientRect(), top=viewport?.offsetTop??0, height=viewport?.height??innerHeight;
+      const bottom=Math.min(r.top-8,top+height-12);
+      const room=bottom-top-12;
+      el.style.left=`${r.left}px`;
+      el.style.width=`${Math.min(430,r.width)}px`;
+      el.style.bottom=`${innerHeight-(room<240?top+height-12:bottom)}px`;
+      el.style.maxHeight=`${room<240?height-24:room}px`;
+    }
+    position();
+    const observer=new ResizeObserver(position);
+    observer.observe(composer);
+    window.addEventListener('scroll',position);
+    viewport?.addEventListener('resize',position);
+    viewport?.addEventListener('scroll',position);
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener('scroll',position);
+      viewport?.removeEventListener('resize',position);
+      viewport?.removeEventListener('scroll',position);
+    };
+  },[]);
+  useEffect(()=>{
+    const outside=(e:PointerEvent)=>{if(!card.current?.contains(e.target as Node)&&!(e.target as Element).closest('.model-trigger'))close()};
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};
+    document.addEventListener('pointerdown',outside);
+    document.addEventListener('keydown',escape);
+    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
+  },[close]);
   const rows=models.filter(m=>(m.label+' '+m.id+' '+m.providerLabel).toLowerCase().includes(q.trim().toLowerCase())
     && (!filter || (filter==='free'?free(m):filter==='fav'?data?.favorites.includes(m.id):m.capabilities.vision)));
-  return <Modal title={t('Выбрать модель','Choose model')} close={close}>
-    {data && <CatalogStatus data={data}/>}
-    <input type="search" value={q} onChange={e=>search(e.target.value)} placeholder={t('Название, ID или провайдер','Name, ID or provider')}/>
+  return <div className="model-picker" ref={card} role="dialog" aria-label={t('Выбрать модель','Choose model')}>
+    <div className="picker-filters"><input type="search" autoFocus={matchMedia('(pointer:fine)').matches} value={q} onChange={e=>search(e.target.value)} placeholder={t('Поиск моделей…','Search models…')}/>
+      <button onClick={close} aria-label={t('Закрыть','Close')}>×</button></div>
     <div className="picker-filters">{[['',t('Все','All')],['free','Free'],['vision','Vision'],['fav','★']].map(([id,label])=>
-      <button key={id} aria-pressed={filter===id} onClick={()=>set(id!)}>{label}</button>)}</div>
+      <button key={id} aria-pressed={filter===id} onClick={()=>set(id!)}>{label}</button>)}<small>{rows.length}</small></div>
     <div className="picker-results" key={filter+q}>
       {!rows.length && <p>{t('Нет совпадений','No matches')}</p>}
       {rows.map(m=><button key={m.id} disabled={ids.includes(m.id)&&ids[index]!==m.id}
         aria-pressed={ids[index]===m.id} onClick={()=>choose(m.id)}>
-        <b>{m.label}</b><small>{m.id}</small>
-        <small>{m.capabilities.contextWindow?.toLocaleString()??'—'} · {m.source==='local'?m.providerLabel:free(m)?'Free':m.pricing.requestMicros?`${money(m.pricing.requestMicros)} / ${t('запрос','request')}`:
-          `${money(m.pricing.inputPerMillionMicros)} / ${money(m.pricing.outputPerMillionMicros)} · 1M`}
-          {m.capabilities.vision?' · Vision':''}</small>
+        <ModelLogo id={m.id}/><span title={m.id}>{m.label.replace(/^[^:]+: /,'')}</span>
+        {free(m)&&<small>Free</small>}{ids[index]===m.id&&'✓'}
       </button>)}
     </div>
-  </Modal>
+  </div>
 }
 type Detail = { conversation: ConversationDTO; messages: MessageDTO[] };
 const gb = (n?: number | null) => (n ? (n / 2 ** 30).toFixed(2) + ' GiB' : '—');
@@ -509,8 +546,8 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
         {selected.some(m=>m?.provider==='openrouter'&&!m.chatRoutable) && <Link to="/openrouter">{t('Подключить ключ OpenRouter','Connect OpenRouter key')} →</Link>}
         {ids.map((id, i) => (
           <div className="row" key={i}>
-            <button className="model-trigger" disabled={busy} onClick={()=>openPicker(i)}>
-              <span>{selected[i]?.label??id}</span> ▾
+            <button className="model-trigger" aria-expanded={picker===i} disabled={busy} onClick={()=>openPicker(picker===i?undefined:i)}>
+               <ModelLogo id={id}/><span>{selected[i]?.label??id}</span> {picker===i?'▴':'▾'}
             </button>
             {i > 0 && (
               <button disabled={busy} onClick={() => choose(ids.filter((v) => v !== id))}>

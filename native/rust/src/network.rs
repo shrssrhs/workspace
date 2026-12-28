@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 pub struct Model {
     pub id: String,
     pub name: String,
+    pub search: String,
     pub details: String,
     pub free: bool,
     pub vision: bool,
@@ -53,16 +54,18 @@ fn catalog(value: Value) -> Result<Vec<Model>> {
             _ if price("request").is_some_and(|n| n > 0.) => {
                 format!("${} / запрос", price("request").unwrap_or_default() / 1e6)
             }
-            (Some(a), Some(b)) => format!("${a:.4} / ${b:.4}"),
+            (Some(a), Some(b)) => format!("${a:.4} / ${b:.4} за 1M"),
             _ => "Цена по маршруту".to_owned(),
         };
         let context = m["context_length"]
             .as_u64()
             .map(|n| format!("{}k", n / 1000))
             .unwrap_or("—".into());
+        let name: String = m["name"].as_str().unwrap_or(id).chars().take(160).collect();
         rows.push(Model {
             id: id.into(),
-            name: m["name"].as_str().unwrap_or(id).chars().take(160).collect(),
+            search: format!("{name} {id}").to_lowercase(),
+            name,
             details: format!(
                 "{context}  {}  ·  {cost}",
                 if vision { "Vision" } else { "" }

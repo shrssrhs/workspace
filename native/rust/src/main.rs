@@ -95,7 +95,7 @@ struct Workspace {
     favorites: Vec<String>,
     catalog_busy: bool,
     catalog_error: bool,
-    model_scroll: ScrollHandle,
+    model_scroll: UniformListScrollHandle,
     page: Page,
     chats: Vec<Chat>,
     active: usize,
@@ -134,12 +134,10 @@ impl Workspace {
             .to_string();
         let connected = matches!(key, Ok(Some(_)));
         let mut chats = saved.unwrap_or_default();
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Найти модель по названию, ID или провайдеру…")
-        });
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Поиск моделей…"));
         cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.model_scroll.set_offset(point(px(0.), px(0.)));
+                this.model_scroll.scroll_to_item(0, ScrollStrategy::Top);
                 cx.notify();
             }
         })
@@ -181,7 +179,7 @@ impl Workspace {
             favorites: storage::favorites(),
             catalog_busy: false,
             catalog_error: false,
-            model_scroll: ScrollHandle::new(),
+            model_scroll: UniformListScrollHandle::new(),
             page: Page::Home,
             chats,
             active: 0,
@@ -381,6 +379,11 @@ impl Workspace {
             return;
         }
         let confirmed = self.pending.take() == Some(cmd);
+        if self.page == Page::Catalog
+            && matches!(cmd, Command::Attach | Command::Send | Command::ClearCompare)
+        {
+            self.page = Page::Chat;
+        }
         self.status.clear();
         if self.page == Page::Key && cmd != Command::Save {
             self.secret = key_field(window, cx);
@@ -613,9 +616,15 @@ impl Workspace {
                 }
             }
             Command::Catalog | Command::Compare => {
+                if self.page == Page::Catalog && self.comparing == (cmd == Command::Compare) {
+                    self.command(Command::Back, window, cx);
+                    return;
+                }
                 self.agent_picker = self.page == Page::Agents;
                 self.comparing = cmd == Command::Compare;
                 self.page = Page::Catalog;
+                self.search.update(cx, |s, cx| s.set_value("", window, cx));
+                self.model_scroll.scroll_to_item(0, ScrollStrategy::Top);
                 if self.models.is_empty() {
                     self.reload(cx);
                 }
@@ -623,7 +632,7 @@ impl Workspace {
             }
             Command::Filter(n) => {
                 self.filter = n;
-                self.model_scroll.set_offset(point(px(0.), px(0.)));
+                self.model_scroll.scroll_to_item(0, ScrollStrategy::Top);
             }
             Command::Reload => self.reload(cx),
             Command::ClearCompare => self.compare.clear(),
@@ -682,6 +691,9 @@ impl Workspace {
                     Page::Agents
                 } else {
                     Page::Chat
+                };
+                if self.page == Page::Chat {
+                    self.draft.update(cx, |s, cx| s.focus(window, cx));
                 }
             }
             Command::Key => self.page = Page::Key,
@@ -740,6 +752,9 @@ impl Workspace {
                 };
                 self.search
                     .update(cx, |input, cx| input.set_value("", window, cx));
+                if self.page == Page::Chat {
+                    self.draft.update(cx, |s, cx| s.focus(window, cx));
+                }
             }
             Command::Copy(i) => cx.write_to_clipboard(ClipboardItem::new_string(
                 self.chats[self.active].messages[i].text.clone(),
