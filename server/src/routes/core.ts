@@ -92,6 +92,46 @@ const emailSchema = z.string().trim().toLowerCase().email().max(200);
 const passwordSchema = z.string().min(8, 'минимум 8 символов').max(200);
 
 export async function registerCoreRoutes(app: FastifyInstance): Promise<void> {
+  // A desktop client explicitly shares one review, never an executable command.
+  // The waiting HTTP request owns its lifetime; no project data goes to SQLite.
+  type Review = { id:string; title:string; preview:string; action:string; model:string; expires:number };
+  const waiting = new Map<string,{review:Review; session:string; finish:(allow:boolean|null)=>void}>();
+  app.post('/api/desktop-review',async(req,reply)=>{
+    const {account,session}=requireAuth(req);
+    if(!account.is_local || !isLocalRequest(req) || req.headers['x-workspace-native']!=='review')
+      throw new ApiError(403,'desktop_only','Только на ПК.');
+    const input=parseBody(z.object({title:z.string().max(500),preview:z.string().max(24000),action:z.string().max(60),model:z.string().max(200)}).strict(),req.body);
+    if(/sk-or-|github_pat_|-----BEGIN .*PRIVATE KEY/i.test(JSON.stringify(input)))
+      throw new ApiError(400,'sensitive','Проверьте содержимое.');
+    if(waiting.has(account.id))throw new ApiError(409,'pending','Уже есть запрос.');
+    const review={...input,id:newId('review'),expires:Date.now()+90_000};
+    reply.header('Cache-Control','no-store');
+    return new Promise<{allow:boolean|null}>((resolve)=>{
+      const finish=(allow:boolean|null)=>{
+        if(waiting.get(account.id)?.review.id!==review.id)return;
+        waiting.delete(account.id);
+        clearTimeout(timer);
+        resolve({allow});
+      };
+      const timer=setTimeout(()=>finish(null),90_000);
+      waiting.set(account.id,{review,session:session.id,finish});
+      reply.raw.once('close',()=>finish(null));
+    });
+  });
+  app.get('/api/desktop-review',(req,reply)=>{
+    const auth=requireAuth(req);
+    const pending=waiting.get(auth.account.id);
+    return reply.header('Cache-Control','no-store').send({review:pending?.review??null});
+  });
+  app.post('/api/desktop-review/decision',async(req)=>{
+    const {account,session}=requireAuth(req);
+    const {id,allow}=parseBody(z.object({id:z.string().max(100),allow:z.boolean()}).strict(),req.body);
+    const pending=waiting.get(account.id);
+    if(!pending||pending.session===session.id||pending.review.id!==id||pending.review.expires<=Date.now())
+      throw new ApiError(409,'expired','Запрос уже закрыт или недоступен.');
+    pending.finish(allow);
+    return {ok:true};
+  });
   app.get('/api/health', async () => ({ ok: true, name: 'workspace', time: nowIso() }));
 
   app.get('/api/config', async (req) => {

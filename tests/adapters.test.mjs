@@ -61,6 +61,25 @@ const client = () => {
 const api = client();
 const { account } = await api('auth/me');
 const { demo } = await api('config');
+test('desktop preview is opt-in, session-bound and single use',async()=>{
+  const phone=client();
+  await phone('auth/me');
+  const payload={model:'fixture',title:'Read',action:'Send',preview:'Example preview'};
+  await phone('desktop-review',payload,403);
+  const pending=api('desktop-review',payload,200,'POST',{'x-workspace-native':'review'});
+  let review;
+  for(let i=0;i<20&&!review;i++){
+    await new Promise(resolve=>setImmediate(resolve));
+    ({review}=await phone('desktop-review'));
+  }
+  assert.equal(review.preview,payload.preview);
+  const decision={id:review.id,allow:false};
+  await api('desktop-review/decision',decision,409);
+  await phone('desktop-review/decision',decision);
+  assert.deepEqual(await pending,{allow:false});
+  await phone('desktop-review/decision',{...decision,allow:true},409);
+  assert.equal((await phone('desktop-review')).review,null);
+});
 const task = {
   instruction: demo.instruction,
   projectId: demo.projectId,
@@ -143,6 +162,14 @@ test('OpenRouter personal key: reject, encrypt, stream, remove and block reuse',
   const done = events.find(e => e.type === 'done');
   assert.equal(done?.message.content, 'Test transport');
   assert.equal(done.message.costSource, 'byok');
+  const noResearch = await api(`conversations/${conversation.id}/messages/stream`,{
+    content:'search',research:true,modelIds:[modelId],modes:{[modelId]:'platform'},
+  },400);
+  assert.equal(noResearch.error,'research_model');
+  const search=await api(`conversations/${conversation.id}/messages/stream`,{
+    content:'search',research:true,modelIds:[modelId],modes:{[modelId]:'byok'},
+  });
+  assert.match(search.find(e=>e.type==='done').message.content,/https:\/\/example\.org\/source/);
   await api(path, {}, 200, 'DELETE');
   assert.equal((await send()).find(e => e.type === 'error')?.error.code, 'key_required');
 });

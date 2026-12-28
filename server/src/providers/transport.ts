@@ -28,6 +28,9 @@ async function fixture(url: string, init?: RequestInit) {
   if (config.isTest && (body.model === 'gpt-4.1-mini' ||
       (body.model === 'openrouter/free' && new Headers(init?.headers).get('authorization') === 'Bearer fixture-router-key')) &&
       path.endsWith('/chat/completions')) {
+    if (body.tools?.[0]?.type==='openrouter:web_search' && body.tools[1]?.type==='openrouter:web_fetch' && body.max_tool_calls===4) {
+      return new Response('data: {"choices":[{"delta":{"content":"Fixture research","annotations":[{"url_citation":{"url":"https://example.org/source"}}]}}]}\n\ndata: [DONE]\n\n');
+    }
     return new Response(
       'data: {"choices":[{"delta":{"content":"Test transport"}}]}\n\ndata: {"usage":{"prompt_tokens":20,"completion_tokens":5},"choices":[]}\n\ndata: [DONE]\n\n',
     );

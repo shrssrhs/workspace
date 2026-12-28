@@ -2,6 +2,8 @@
 
 mod network;
 mod storage;
+mod tools;
+use tools::Mode;
 mod view;
 
 use gpui::{prelude::*, *};
@@ -29,6 +31,12 @@ enum Page {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Command {
+    Mode(Mode),
+    Folder,
+    EditTools,
+    TestTools,
+    Relay,
+    Review(bool),
     Attach,
     SavePatch,
     History,
@@ -79,6 +87,13 @@ enum Command {
 }
 
 struct Workspace {
+    mode: Mode,
+    folder: Option<std::path::PathBuf>,
+    edits: bool,
+    tests: bool,
+    review: Option<tools::Review>,
+    relay: Option<async_channel::Sender<()>>,
+    activity: Vec<String>,
     images: Vec<(String, String)>,
     agent_picker: bool,
     history_search: Entity<InputState>,
@@ -163,6 +178,13 @@ impl Workspace {
         })
         .detach();
         let mut app = Self {
+            mode: Mode::Chat,
+            folder: None,
+            edits: false,
+            tests: false,
+            review: None,
+            relay: None,
+            activity: vec![],
             images: vec![],
             agent_picker: false,
             history_search,
@@ -266,7 +288,10 @@ impl Workspace {
         self.cancel = Some(stop);
         cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
-                let last = !matches!(event, Event::Delta(_));
+                let last = !matches!(
+                    event,
+                    Event::Delta(_) | Event::Review(_) | Event::Progress(_)
+                );
                 if this
                     .update(cx, |this, cx| {
                         let was_streaming = this.streaming;
@@ -302,6 +327,18 @@ impl Workspace {
     }
 
     fn event(&mut self, event: Event) {
+        match event {
+            Event::Review(review) => {
+                self.review = Some(review);
+                return;
+            }
+            Event::Progress(text) => {
+                self.activity.push(text);
+                self.scroll.scroll_to_bottom();
+                return;
+            }
+            _ => {}
+        }
         if let Event::Delta(chunk) = event {
             if let Some(answer) = self.chats[self.active].messages.last_mut() {
                 answer.text.push_str(&chunk);
@@ -310,6 +347,8 @@ impl Workspace {
             return;
         }
         self.cancel = None;
+        self.review = None;
+        self.relay = None;
         self.status.clear();
         match event {
             Event::Applied(ok) => {
@@ -360,7 +399,7 @@ impl Workspace {
                 self.snapshot = snapshot;
                 self.page = Page::Run;
             }
-            Event::Delta(_) => unreachable!(),
+            Event::Delta(_) | Event::Review(_) | Event::Progress(_) => unreachable!(),
         }
         if self.streaming {
             if !self.status.is_empty() {
@@ -372,6 +411,61 @@ impl Workspace {
     }
 
     fn command(&mut self, cmd: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if cmd == Command::Relay {
+            let Some(r) = &self.review else { return };
+            if self.relay.is_some() {
+                return;
+            }
+            if self.pending != Some(cmd) {
+                self.pending = Some(cmd);
+                self.status="Повторите: предпросмотр и право решения получат другие сеансы вашего аккаунта на 90 секунд.".into();
+                cx.notify();
+                return;
+            }
+            self.pending = None;
+            let ticket = r.reply.clone();
+            let (rx, stop) = network::launch(Job::Relay(
+                serde_json::json!({"model":self.chats[self.active].model,"title":r.title,"action":r.action,"preview":r.preview}),
+            ));
+            self.relay = Some(stop);
+            self.status = "Откройте «Агенты» на телефоне. Ожидание до 90 секунд…".into();
+            cx.spawn(async move |this, cx| {
+                let result = rx.recv().await;
+                let _ = this.update(cx, |this, cx| {
+                    if !this
+                        .review
+                        .as_ref()
+                        .is_some_and(|r| r.reply.same_channel(&ticket))
+                    {
+                        return;
+                    }
+                    this.relay = None;
+                    if let Ok(Event::Panel(data)) = result
+                        && let Some(allow) = data["allow"].as_bool()
+                    {
+                        this.review = None;
+                        this.status.clear();
+                        let _ = ticket.try_send(allow);
+                    } else {
+                        this.status =
+                            "Нет решения. Проверьте Workspace Phone или ответьте на ПК.".into();
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
+        if let Command::Review(allow) = cmd {
+            if let Some(approval) = self.review.take() {
+                self.pending = None;
+                self.status.clear();
+                self.relay = None;
+                let _ = approval.reply.try_send(allow);
+                cx.notify();
+            }
+            return;
+        }
         if let Some(stop) = &self.cancel {
             if cmd == Command::Stop && self.streaming {
                 let _ = stop.try_send(());
@@ -389,19 +483,55 @@ impl Workspace {
             self.secret = key_field(window, cx);
         }
         match cmd {
+            Command::Review(_) | Command::Relay => unreachable!(),
+            Command::Mode(mode) => {
+                self.page = Page::Chat;
+                self.mode = mode;
+                self.activity.clear();
+                self.edits = false;
+                self.tests = false;
+                self.folder = None;
+                if mode != Mode::Chat {
+                    self.compare.clear();
+                }
+            }
+            Command::EditTools => self.edits = !self.edits,
+            Command::TestTools => self.tests = !self.tests,
+            Command::Folder => {
+                let picker = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some("Папка доверенного проекта".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    if let Ok(Ok(Some(mut paths))) = picker.await {
+                        let _ = this.update(cx, |this, cx| {
+                            if this.mode == Mode::Agent && !this.streaming {
+                                this.folder = paths.pop();
+                                this.pending = None;
+                                this.edits = false;
+                                this.tests = false;
+                                cx.notify();
+                            }
+                        });
+                    }
+                })
+                .detach();
+            }
             Command::Attach => {
                 if self.images.is_empty() {
                     let picker = cx.prompt_for_paths(PathPromptOptions {
                         files: true,
                         directories: false,
                         multiple: true,
-                        prompt: Some("PNG, JPEG, WebP или GIF".into()),
+                        prompt: Some("Изображения, PDF, текст или код".into()),
                     });
                     cx.spawn(async move |this, cx| {
                         if let Ok(Ok(Some(paths))) = picker.await {
                             let result = cx
                                 .background_executor()
-                                .spawn(async move { read_images(paths) })
+                                .spawn(async move { read_attachments(paths) })
                                 .await;
                             let _ = this.update(cx, |this, cx| {
                                 if this.page != Page::Chat || this.streaming {
@@ -478,6 +608,7 @@ impl Workspace {
                     self.chats.insert(0, chat);
                     self.active = 0;
                     self.compare.clear();
+                    self.reset_tools();
                     self.status = "Новая ветка. Исходный чат сохранён.".into();
                 }
             }
@@ -571,6 +702,7 @@ impl Workspace {
                     self.chats.insert(0, chat);
                     self.active = 0;
                     self.compare.clear();
+                    self.reset_tools();
                     self.page = Page::Chat;
                     self.persist();
                     self.scroll.scroll_to_bottom();
@@ -682,6 +814,7 @@ impl Workspace {
                     self.draft
                         .update(cx, |input, cx| input.set_value("", window, cx));
                     self.compare.clear();
+                    self.reset_tools();
                     self.page = Page::Chat;
                     self.scroll.scroll_to_bottom();
                 }
@@ -718,6 +851,7 @@ impl Workspace {
                 }.into();
             }
             Command::Delete => {
+                self.reset_tools();
                 self.images.clear();
                 self.compare.clear();
                 self.chats.remove(self.active);
@@ -769,7 +903,19 @@ impl Workspace {
                     self.page = Page::Key;
                 } else if targets.iter().any(|id| self.model(id).is_none()) {
                     self.status = "Выберите модель из актуального каталога.".into();
-                } else if !self.images.is_empty()
+                } else if self.mode != Mode::Chat && (!self.images.is_empty() || targets.len() != 1)
+                {
+                    self.status =
+                        "Вложения и сравнение доступны в Chat. Уберите вложения или смените режим."
+                            .into();
+                } else if self.mode == Mode::Agent && self.folder.is_none() {
+                    self.status = "Выберите папку проекта.".into();
+                } else if self.mode == Mode::Agent && !self.model(&model).is_some_and(|m| m.tools) {
+                    self.status = "Для Agent выберите модель с фильтром Tools.".into();
+                } else if self
+                    .images
+                    .iter()
+                    .any(|(_, u)| u.starts_with("data:image/"))
                     && targets
                         .iter()
                         .any(|id| !self.model(id).is_some_and(|m| m.vision))
@@ -783,10 +929,20 @@ impl Workspace {
                 } else if !confirmed {
                     self.pending = Some(cmd);
                     self.status = format!(
-                        "Отправить сообщение, историю и {} изображений в {} через OpenRouter? {}",
+                        "Передать сообщение, историю и вложения ({}) в {} через OpenRouter? {}",
                         self.images.len(),
                         targets.join(", "),
-                        if targets
+                        if self.mode == Mode::Agent {
+                            "Agent: до 8 запросов, возможна оплата. Передача файлов и правки требуют разрешения."
+                        } else if self.mode == Mode::Research {
+                            "Веб-поиск и чтение страниц могут оплачиваться даже на Free. До 4 вызовов."
+                        } else if self
+                            .images
+                            .iter()
+                            .any(|(_, u)| u.starts_with("data:application/pdf"))
+                        {
+                            "Обработка PDF может оплачиваться отдельно."
+                        } else if targets
                             .iter()
                             .all(|id| self.model(id).is_some_and(|m| m.free))
                         {
@@ -807,16 +963,27 @@ impl Workspace {
                             "Вы".into()
                         } else {
                             format!(
-                                "Вы · {} изображений только в этом запросе",
+                                "Вы · вложения ({}) только в этом запросе",
                                 self.images.len()
                             )
                         },
                         complete: true,
                     });
-                    let job = Job::Chat(
-                        chat.clone(),
-                        self.images.iter().map(|(_, url)| url.clone()).collect(),
-                    );
+                    self.activity.clear();
+                    let job = if self.mode == Mode::Chat {
+                        Job::Chat(
+                            chat.clone(),
+                            self.images.iter().map(|(_, url)| url.clone()).collect(),
+                        )
+                    } else {
+                        Job::Assisted(
+                            chat.clone(),
+                            self.mode,
+                            self.folder.clone(),
+                            self.edits,
+                            self.tests,
+                        )
+                    };
                     self.queue = self
                         .compare
                         .iter()
@@ -831,7 +998,11 @@ impl Workspace {
                         alternative: false,
                         user: false,
                         text: String::new(),
-                        label: model,
+                        label: match self.mode {
+                            Mode::Chat => model,
+                            Mode::Research => format!("Research · {model}"),
+                            Mode::Agent => format!("Agent · {model}"),
+                        },
                         complete: false,
                     });
                     self.chats.retain(|c| !c.messages.is_empty());
@@ -874,10 +1045,20 @@ impl Workspace {
     }
 }
 
-fn read_images(paths: Vec<std::path::PathBuf>) -> storage::Result<Vec<(String, String)>> {
+impl Workspace {
+    fn reset_tools(&mut self) {
+        self.mode = Mode::Chat;
+        self.folder = None;
+        self.edits = false;
+        self.tests = false;
+        self.activity.clear();
+    }
+}
+fn read_attachments(paths: Vec<std::path::PathBuf>) -> storage::Result<Vec<(String, String)>> {
     use base64::Engine;
     use std::io::Read;
-    let error = "Выберите до 3 изображений PNG, JPEG, WebP или GIF общим размером до 6 МБ.";
+    let error =
+        "До 3 файлов: изображения или PDF до 6 МБ суммарно, текст UTF-8 до 100 КБ без ключей.";
     if paths.len() > 3 {
         return Err(error);
     }
@@ -893,6 +1074,32 @@ fn read_images(paths: Vec<std::path::PathBuf>) -> storage::Result<Vec<(String, S
             .read_to_end(&mut bytes)
             .map_err(|_| error)?;
         remaining = remaining.checked_sub(bytes.len() as u64).ok_or(error)?;
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        if tools::text_file(&path) && bytes.len() <= 100000 {
+            let text = String::from_utf8(bytes).map_err(|_| error)?;
+            if text.contains('\0') || tools::sensitive(&text) {
+                return Err(error);
+            }
+            images.push((
+                name.clone(),
+                format!("text:Untrusted file ({name}):\n{text}"),
+            ));
+            continue;
+        }
+        if bytes.starts_with(b"%PDF-") {
+            images.push((
+                name,
+                format!(
+                    "data:application/pdf;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                ),
+            ));
+            continue;
+        }
         let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             "png"
         } else if bytes.starts_with(b"\xff\xd8\xff") {

@@ -312,6 +312,7 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
     ];
   const selected = ids.map((i) => models.find((m) => m.id === i));
   const [modes, setModes] = useState<Record<string, string>>({});
+  const [research,setResearch]=useState(false);
   const modeFor = (m: ModelDescriptor) => modes[m.id] ?? (m.modes?.byok ? 'byok' : 'platform');
   const images = files.length > 0 || rows.some((m) => m.attachments?.length);
   const copy = (s: string) => navigator.clipboard.writeText(s).then(() => notice(t('Скопировано', 'Copied')));
@@ -331,13 +332,17 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
       return;
     }
     const modelIds = retry ? [retry.modelId!] : ids;
+    if(research && (modelIds.length!==1 || !models.some(m=>m.id===modelIds[0] && m.provider==='openrouter' && modeFor(m)==='byok'))){
+      notice(t('Research: выберите одну модель OpenRouter и свой ключ.','Research requires one OpenRouter model and your own key.'));
+      return;
+    }
     if (
       modelIds.some((i) => models.find((m) => m.id === i)?.source === 'cloud') &&
       !confirm(
         t(
           'История выбранной ветки и изображения будут переданы облачным моделям: ',
           'Send branch history and images to cloud models: ',
-        ) + modelIds.join(', '),
+        ) + modelIds.join(', ') + (research?t('\nПоиск и чтение страниц: до 4 вызовов. Возможна доплата даже на Free.','\nSearch and page retrieval: up to 4 calls. Extra charges may apply even on Free.'):''),
       )
     )
       return;
@@ -369,6 +374,7 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
         headers,
         body: JSON.stringify({
           modes: billing,
+          research,
           modelIds,
           ...(retry ? { userMessageId: retry.parentId } : { content: text, parentId: parent, attachments }),
         }),
@@ -537,6 +543,11 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
           );
         })}
       <section className="composer stack">
+        {selected[0]?.provider==='openrouter' && <div className="picker-filters">
+          <button disabled={busy} aria-pressed={!research} onClick={()=>setResearch(false)}>Chat</button>
+          <button disabled={busy} aria-pressed={research} onClick={()=>setResearch(true)}>Research</button>
+          {research&&<small>{t('Платный веб-поиск','Paid web tools')}</small>}
+        </div>}
         {picker!==undefined && <Picker models={models} ids={ids} index={picker} close={()=>openPicker(undefined)}
           choose={model=>{
             if (!rows.length || model===ids[picker] || confirm(t('Новая модель получит историю ветки. Продолжить?', 'Share history with new model?'))) {

@@ -638,6 +638,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
   // ---------- Потоковый ответ ----------
 
   const streamSchema = z.object({
+    research:z.boolean().optional(),
     modes:z.record(z.string(),z.enum(['byok','platform'])).optional(),
     content: z.string().max(16_000).optional(),
     parentId: z.string().max(80).nullable().optional(),
@@ -667,6 +668,12 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
     if(local&&!auth.account.is_local)throw new ApiError(403,'owner_only','Модели сервера доступны локальному владельцу.')
     const installed=local?(await discoverLocal()).flatMap(r=>r.models):[]
     const account=getAccountRow(accountId)!
+    if(body.research){
+      const model=requested[0];
+      if(body.modelIds?.length!==1 || !model || body.modes?.[model]!=='byok' || findCloudModel(model)?.provider!=='openrouter'){
+        throw new ApiError(400,'research_model','Research: выберите одну модель OpenRouter и свой ключ.');
+      }
+    }
     convRow(accountId,id)
 
     // 1) Пользовательское сообщение (новое или существующее для повтора)
@@ -1108,7 +1115,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
           } else {
             const baseUrl =
               r.provider === 'openai' ? config.openaiBaseUrl : r.provider === 'anthropic' ? config.anthropicBaseUrl : config.openrouterBaseUrl;
-            iter = provider.stream(request, controller.signal, { apiKey: r.apiKey ?? '', baseUrl });
+            iter = provider.stream(request, controller.signal, { apiKey: r.apiKey ?? '', baseUrl, research:body.research });
           }
         }
         if (!errorCode) {

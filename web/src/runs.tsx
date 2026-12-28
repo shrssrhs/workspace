@@ -74,6 +74,23 @@ export function RunLink({ r }: { r: RunDTO }) {
     </Link>
   );
 }
+function DesktopReview(){
+  const t=useT();
+  const {data}=useData<{review:null|{id:string;title:string;preview:string;action:string;model:string;expires:number}}>('desktop-review',2500);
+  const r=data?.review;
+  if(!r||r.expires<=Date.now())return null;
+  return <section className="stack" key={r.id}>
+    <small>Workspace Native · {r.model}</small>
+    <b>{r.title}</b>
+    <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'40dvh',overflowY:'auto'}}>{r.preview}</pre>
+    <div className="row">
+      <button onClick={()=>act('desktop-review/decision',{id:r.id,allow:false})}>{t('Отклонить','Deny')}</button>
+      <button className="primary" onClick={()=>{
+        if(confirm(`${r.action} · ${r.title}?`))void act('desktop-review/decision',{id:r.id,allow:true});
+      }}>{r.action}</button>
+    </div>
+  </section>
+}
 export function Agents() {
   const t = useT(),
     l = useContext(account).locale;
@@ -104,6 +121,7 @@ export function Agents() {
           {t('Новая задача', 'New task')}
         </Link>
       </div>
+      <DesktopReview/>
       <Tabs value={tabs[i]} items={tabs} set={(s) => set(tabs.indexOf(s))} />
       <section>
         {!rows.length && <p>{t('Нет задач с этим статусом', 'No matching runs')}</p>}

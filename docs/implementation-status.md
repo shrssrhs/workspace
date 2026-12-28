@@ -15,9 +15,11 @@
 
 On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply the generated LF patch to a clean checkout.
 
+Windows 0.3 has an additional offline integration check: after installing the Windows web launcher (Node 22), run `cargo test --locked --manifest-path native/rust/Cargo.toml -- --include-ignored`. A scripted provider drives the actual native tool loop on temporary copies of the reading-list files. The test adds a whitespace regression, verifies one real failure, applies the reviewed change and runs Node again for three passing tests. It also exercises the association between tool calls and results. This is distinct from the server demo and does not validate a live model.
+
 ## Verified with test adapters
 
-[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **11/11** with SQLite in memory, the worker disabled, and zero outbound fetches. The gateway test passed separately. Windows 0.2 passed six Rust tests including catalog ordering, pricing, context and image handling. A mobile Chrome viewport exercised search and comparison over the private HTTPS gateway. No live inference, physical phone or Xcode build was tested. See the [native Windows and security review](security-review.md) for the original review and limitations.
+[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **12/12** with SQLite in memory, the worker disabled, and zero outbound fetches. The gateway test passed separately. Windows 0.3 passed **9/9** Rust tests including the opt-in Node integration check. A mobile Chrome viewport exercised model selection, Research mode selection and denial of a fixture desktop review over the private HTTPS gateway. No live inference, physical phone or Xcode build was tested. See the [native Windows and security review](security-review.md) for the original review and limitations.
 
 | Check | Coverage |
 | --- | --- |

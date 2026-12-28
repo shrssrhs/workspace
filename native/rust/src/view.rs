@@ -384,7 +384,7 @@ impl Workspace {
     fn catalog(&self, cx: &mut Context<Self>) -> Div {
         let q = self.search.read(cx).value().trim().to_lowercase();
         let mut filters = row();
-        for (i, title) in ["Все", "Free", "Vision", "★"].iter().enumerate() {
+        for (i, title) in ["Все", "Free", "Vision", "★", "Tools"].iter().enumerate() {
             filters = filters.child(
                 button(
                     ("filter", i),
@@ -393,6 +393,7 @@ impl Workspace {
                     self.filter == i as u8,
                     cx,
                 )
+                .px_2()
                 .h(px(27.)),
             );
         }
@@ -402,6 +403,7 @@ impl Workspace {
                 1 => m.free,
                 2 => m.vision,
                 3 => self.favorites.contains(&m.id),
+                4 => m.tools,
                 _ => true,
             }) || !m.search.contains(&q)
             {
@@ -884,7 +886,7 @@ impl Workspace {
                 }))
                 .on_click(cx.listener(|this, _, w, cx| this.command(Command::Catalog, w, cx))),
         );
-        if self.compare.len() < 2 {
+        if self.mode == Mode::Chat && self.compare.len() < 2 {
             models = models.child(button(
                 "compare",
                 "＋ Сравнить",
@@ -905,6 +907,117 @@ impl Workspace {
         let mut top = row()
             .justify_between()
             .child(heading(chat.title()).truncate().flex_1());
+        if let Some(r) = &self.review {
+            return col()
+                .flex_1()
+                .min_h_0()
+                .child(heading("Разрешение агента"))
+                .child(note(format!(
+                    "{}   ·   {}",
+                    self.folder
+                        .as_deref()
+                        .unwrap_or(std::path::Path::new(""))
+                        .display(),
+                    chat.model
+                )))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(r.title.clone()),
+                )
+                .child(
+                    div()
+                        .id("tool-preview")
+                        .flex_1()
+                        .min_h_0()
+                        .bg(rgb(PANEL))
+                        .p_3()
+                        .rounded_lg()
+                        .overflow_y_scroll()
+                        .font_family("Consolas")
+                        .text_size(px(14.))
+                        .whitespace_normal()
+                        .child(r.preview.clone()),
+                )
+                .child(
+                    row()
+                        .child(button(
+                            "allow-once",
+                            r.action,
+                            Command::Review(true),
+                            true,
+                            cx,
+                        ))
+                        .child(button(
+                            "decline-once",
+                            "Отклонить",
+                            Command::Review(false),
+                            false,
+                            cx,
+                        ))
+                        .child(button(
+                            "relay",
+                            if self.relay.is_some() {
+                                "Ожидание…"
+                            } else {
+                                "На телефон"
+                            },
+                            Command::Relay,
+                            false,
+                            cx,
+                        ))
+                        .child(button("abort-agent", "Стоп", Command::Stop, false, cx)),
+                );
+        }
+        let mut modes = row().gap_1();
+        for (i, (name, mode)) in [
+            ("Chat", Mode::Chat),
+            ("Research", Mode::Research),
+            ("Agent", Mode::Agent),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            modes = modes.child(
+                button(
+                    ("mode", i),
+                    name,
+                    Command::Mode(mode),
+                    self.mode == mode,
+                    cx,
+                )
+                .h(px(30.))
+                .px_2(),
+            );
+        }
+        if self.mode == Mode::Agent {
+            modes = modes
+                .child(div().flex_1())
+                .child(
+                    button(
+                        "edit-permission",
+                        if self.edits {
+                            "✓ Правки"
+                        } else {
+                            "Правки"
+                        },
+                        Command::EditTools,
+                        self.edits,
+                        cx,
+                    )
+                    .h(px(30.)),
+                )
+                .child(
+                    button(
+                        "test-permission",
+                        if self.tests { "✓ Node" } else { "Node" },
+                        Command::TestTools,
+                        self.tests,
+                        cx,
+                    )
+                    .h(px(30.)),
+                );
+        }
         if !chat.messages.is_empty() {
             top = top
                 .child(button("share", "На телефон", Command::Share, false, cx))
@@ -935,11 +1048,17 @@ impl Workspace {
                     div()
                         .text_size(px(40.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Чем могу помочь?"),
+                        .child(match self.mode {
+                            Mode::Chat => "Чем могу помочь?",
+                            Mode::Research => "Что исследовать?",
+                            Mode::Agent => "Задача по проекту",
+                        }),
                 )
-                .child(note(
-                    "Прямое подключение к OpenRouter   ·   без локального сервера",
-                ));
+                .child(note(match self.mode {
+                    Mode::Chat => "Текст, код, изображения и PDF",
+                    Mode::Research => "Поиск и чтение страниц через OpenRouter · возможна оплата",
+                    Mode::Agent => "Чтение и поиск · вы решаете, какие данные передать модели",
+                }));
         }
         for (i, m) in chat.messages.iter().enumerate() {
             let mut message = card()
@@ -989,6 +1108,13 @@ impl Workspace {
             }
             body = body.child(message);
         }
+        if !self.activity.is_empty() {
+            body = body.child(
+                note(self.activity.join("   →   "))
+                    .whitespace_normal()
+                    .flex_shrink_0(),
+            );
+        }
         let send = if self.streaming {
             button("stop", "Остановить", Command::Stop, true, cx)
         } else if !self.connected {
@@ -1035,7 +1161,29 @@ impl Workspace {
             .child(
                 card()
                     .p_3()
+                    .gap_2()
+                    .child(modes)
                     .child(models)
+                    .when(self.mode == Mode::Agent, |e| {
+                        e.child(
+                            row()
+                                .child(
+                                    button("folder", "Папка проекта", Command::Folder, false, cx)
+                                        .h(px(30.)),
+                                )
+                                .child(
+                                    note(
+                                        self.folder
+                                            .as_ref()
+                                            .map_or("Не выбрана".into(), |f| {
+                                                f.display().to_string()
+                                            }),
+                                    )
+                                    .truncate()
+                                    .flex_1(),
+                                ),
+                        )
+                    })
                     .when(!self.images.is_empty(), |el| {
                         el.child(
                             note(
@@ -1067,27 +1215,33 @@ impl Workspace {
                     .child(
                         row()
                             .justify_between()
-                            .child(button(
-                                "images",
-                                if self.images.is_empty() {
-                                    "+ Фото"
-                                } else {
-                                    "Убрать фото"
-                                },
-                                Command::Attach,
-                                false,
-                                cx,
-                            ))
-                            .child(note(
-                                if self.model(&chat.model).is_some_and(|m| m.free)
-                                    && self.compare.is_empty()
-                                {
-                                    "Free   /   лимиты провайдера".to_string()
-                                } else {
-                                    self.model(&chat.model)
-                                        .map_or("OpenRouter".to_string(), |m| m.details.clone())
-                                },
-                            ))
+                            .when(self.mode == Mode::Chat || !self.images.is_empty(), |e| {
+                                e.child(button(
+                                    "images",
+                                    if self.images.is_empty() {
+                                        "+ Файл"
+                                    } else {
+                                        "Убрать файлы"
+                                    },
+                                    Command::Attach,
+                                    false,
+                                    cx,
+                                ))
+                            })
+                            .child(note(if self.mode == Mode::Research {
+                                "Веб · до 4 вызовов · платные инструменты".to_string()
+                            } else if self.mode == Mode::Agent
+                                && !self.model(&chat.model).is_some_and(|m| m.tools)
+                            {
+                                "Выберите модель с фильтром Tools".to_string()
+                            } else if self.model(&chat.model).is_some_and(|m| m.free)
+                                && self.compare.is_empty()
+                            {
+                                "Free   /   лимиты провайдера".to_string()
+                            } else {
+                                self.model(&chat.model)
+                                    .map_or("OpenRouter".to_string(), |m| m.details.clone())
+                            }))
                             .child(send),
                     ),
             )

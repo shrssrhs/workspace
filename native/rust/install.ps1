@@ -10,6 +10,9 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 $exe = Join-Path $dest 'Workspace Native.exe'
 Copy-Item 'target\debug\workspace-native.exe' $exe -Force
 Copy-Item '..\..\scripts\workspace.ico' $dest -Force
+if (Test-Path '..\..\data\windows\node.exe') {
+    Copy-Item '..\..\data\windows\node.exe' $dest -Force
+}
 $shell = New-Object -ComObject WScript.Shell
 foreach ($folder in @('Desktop','Programs')) {
     $linkPath = Join-Path ([Environment]::GetFolderPath($folder)) 'Workspace Native.lnk'
