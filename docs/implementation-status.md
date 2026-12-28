@@ -17,7 +17,7 @@ On Windows, the fixture clone uses `core.autocrlf=false` so that Git can apply t
 
 ## Verified with test adapters
 
-[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **9/9** in approximately one second with SQLite in memory, the worker disabled, and zero outbound fetches. See the [native Windows and security review](security-review.md) for the additional checks and limitations.
+[`tests/adapters.test.mjs`](../tests/adapters.test.mjs) passed **11/11** with SQLite in memory, the worker disabled, and zero outbound fetches. The gateway test passed separately. Windows 0.2 passed six Rust tests including catalog ordering, pricing, context and image handling. A mobile Chrome viewport exercised search and comparison over the private HTTPS gateway. No live inference, physical phone or Xcode build was tested. See the [native Windows and security review](security-review.md) for the original review and limitations.
 
 | Check | Coverage |
 | --- | --- |

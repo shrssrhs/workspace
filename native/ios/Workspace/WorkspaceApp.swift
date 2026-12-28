@@ -99,10 +99,51 @@ struct ChatList: View {
     }
 }
 
+struct ModelList: View {
+    @Binding var selected: Model
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [RouterEntry] = []
+    @State private var query = ""
+    @State private var freeOnly = false
+    @State private var failed = false
+    private func load() async {
+        failed = false
+        do { rows = try await Router.catalog() } catch { failed = true }
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Toggle("Только бесплатные", isOn: $freeOnly)
+                if failed { Button("Ошибка загрузки · повторить") { Task { await load() } } }
+                else if rows.isEmpty { ProgressView() }
+                ForEach(rows.filter { row in
+                    (!freeOnly || row.free) && (query.isEmpty || (row.name + row.id).localizedCaseInsensitiveContains(query))
+                }) { row in
+                    Button {
+                        selected = Model(rawValue: row.id)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text((selected.id == row.id ? "✓ " : "") + row.name).bold()
+                            Text(row.id).font(.caption).foregroundStyle(.secondary)
+                            Text(row.cost).font(.caption)
+                        }
+                    }
+                }
+            }.navigationTitle("Модели · \(rows.count)")
+                .searchable(text: $query, prompt: "Название или ID")
+                .refreshable { await load() }
+                .task { await load() }
+                .toolbar { Button("Закрыть") { dismiss() } }
+        }
+    }
+}
+
 struct ConversationView: View {
     @EnvironmentObject private var chats: Chats
     @Binding var chat: Chat
     @State private var confirm = false
+    @State private var picking = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -138,14 +179,11 @@ struct ConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Menu {
-                    Picker("Модель", selection: $chat.model) {
-                        ForEach(Model.allCases) { model in Text(model.label).tag(model) }
-                    }
-                } label: { Label(chat.model.label, systemImage: "chevron.down") }
+                Button { picking = true } label: { Label(chat.model.label, systemImage: "chevron.down").lineLimit(1) }
                 .disabled(chats.running == chat.id)
             }
         }
+        .sheet(isPresented: $picking) { ModelList(selected: $chat.model) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 9) {
                 Text(!chats.connected ? "Подключите ключ в настройках" :

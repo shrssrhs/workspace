@@ -23,6 +23,7 @@ import {
 import { parseBody, intParam } from '../validate.ts';
 import { applyRunPatchToNewCopy } from '../apply.ts';
 import { DEMO_MACHINE_ID, DEMO_MODEL_ID } from '../../../shared/demo.ts';
+import { refreshRouter } from '../catalog.ts';
 
 const createRunSchema = z.object({
   projectId: z.string().min(1),
@@ -63,6 +64,7 @@ export async function registerRunRoutes(app: FastifyInstance): Promise<void> {
     const auth = requireAuth(req);
     const headerKey = req.headers['idempotency-key'];
     const body = parseBody(createRunSchema, req.body);
+    if (body.executor === 'guided') await refreshRouter();
     const idempotencyKey = body.idempotencyKey || (Array.isArray(headerKey) ? headerKey[0] : headerKey);
     if (!idempotencyKey || idempotencyKey.length < 8) {
       throw new ApiError(400, 'idempotency_key_required', 'Нужен Idempotency-Key (не короче 8 символов), чтобы повторная отправка не создала дубль.');

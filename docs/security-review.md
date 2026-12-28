@@ -1,5 +1,7 @@
 # Workspace security review — 2026-12-28
 
+**0.2 update:** This review originally covered 0.1. Native 0.2 also fetches public model metadata without a key, reads usage from `/key` on request, supports multi-model and image requests, and adds local account/device controls. Each comparison target receives the selected context and current attachments. Explicit chat export creates an unencrypted text copy in the local web database; deleting the Windows conversation does not remove this copy. The new features have targeted tests, not a second comprehensive security review.
+
 **Decision:** suitable for a personal trial of the Windows native client on a trusted PC with a separate, low-limit OpenRouter key. Avoid unrestricted keys, sensitive work, shared machines and public deployment. This is a first-party code and configuration review with targeted checks, not an independent penetration test.
 
 ## Trust boundaries and remaining risks

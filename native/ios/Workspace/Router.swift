@@ -61,24 +61,48 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-enum Model: String, Codable, CaseIterable, Identifiable {
-    case free = "openrouter/free"
-    case mini = "openai/gpt-4.1-mini"
-    case llama = "meta-llama/llama-3.3-70b-instruct"
-    case mistral = "mistralai/mistral-small-3.2-24b-instruct"
+struct Model: RawRepresentable, Codable, Identifiable, Hashable {
+    let rawValue: String
+    static let free = Model(rawValue: "openrouter/free")
     var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .free: "OpenRouter Free"
-        case .mini: "GPT-4.1 mini"
-        case .llama: "Llama 3.3 70B"
-        case .mistral: "Mistral Small 3.2"
-        }
+    var label: String { self == .free ? "OpenRouter Free" : rawValue }
+    init(rawValue: String) { self.rawValue = rawValue }
+    init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(rawValue)
+    }
+}
+
+struct RouterEntry: Identifiable, Decodable {
+    struct Prices: Decodable { let prompt: String?; let completion: String?; let request: String? }
+    struct Architecture: Decodable { let output_modalities: [String]? }
+    let id: String
+    let name: String
+    let context_length: Int?
+    let pricing: Prices?
+    let architecture: Architecture?
+    var free: Bool { (id == "openrouter/free" || id.hasSuffix(":free")) && Double(pricing?.prompt ?? "") == 0 && Double(pricing?.completion ?? "") == 0 && Double(pricing?.request ?? "0") == 0 }
+    var cost: String {
+        if free { return "Free" }
+        if let fee = Double(pricing?.request ?? ""), fee > 0 { return "$\(fee) / запрос" }
+        guard let a = Double(pricing?.prompt ?? ""), let b = Double(pricing?.completion ?? ""), a >= 0, b >= 0 else { return "Цена по маршруту" }
+        return String(format: "$%.5g / $%.5g за 1M", a * 1e6, b * 1e6)
     }
 }
 
 enum Router {
     private static let session = NoRedirect.session()
+    static func catalog() async throws -> [RouterEntry] {
+        struct Response: Decodable { let data: [RouterEntry] }
+        let (data, response) = try await session.data(from: URL(string: "https://openrouter.ai/api/v1/models")!)
+        try check(response)
+        let rows = try JSONDecoder().decode(Response.self, from: data).data.filter {
+            $0.architecture?.output_modalities?.contains("text") != false
+        }
+        guard !rows.isEmpty else { throw Problem("Пустой каталог OpenRouter") }
+        return rows
+    }
     private static func request(_ endpoint: String, key: String) -> URLRequest {
         var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/" + endpoint)!)
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")

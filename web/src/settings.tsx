@@ -157,6 +157,7 @@ export function OpenRouter() {
   return (
     <section className="stack narrow">
       <h2>OpenRouter</h2>
+      {!a.testAdapters && <Link className="btn" to="/models/new?model=openrouter%2Ffree">{t('Выбрать модель','Choose model')} ▾</Link>}
       {a.testAdapters ? (
         <p>{t('В режиме TEST ключи отключены. Запустите openrouter.cmd и откройте http://127.0.0.1:8788/openrouter.',
           'Keys are disabled in TEST. Run pnpm openrouter and open http://127.0.0.1:8788/openrouter.')}</p>

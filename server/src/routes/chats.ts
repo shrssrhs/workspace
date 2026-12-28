@@ -10,7 +10,7 @@ import { modelCostMicros, formatMicrosUsd } from '../money.ts';
 import { availableBalanceMicros, recordAudit } from '../runs.ts';
 import { parseBody, intParam } from '../validate.ts';
 import { getAccountRow, type AccountRow } from '../accounts.ts';
-import { cloudModelPricing, findCloudModel,discoverLocal } from '../catalog.ts';
+import { cloudModelPricing, findCloudModel,discoverLocal, refreshRouter } from '../catalog.ts';
 import { getCloudProvider, type ChatMessage, type ContentPart, type ModelEvent, type ModelRequest } from '../providers/chat.ts';
 import { streamBuiltinDemo, streamLmStudio, streamOllama } from '../providers/local.ts';
 import { providerServerKey } from './core.ts';
@@ -194,7 +194,7 @@ interface ResolvedModel {
   label: string;
   capabilities: ModelCapabilities;
   mode: 'builtin' | 'local' | 'byok' | 'platform' | 'none';
-  pricing: { inputMicros: number | null; outputMicros: number | null; source: string; updatedAt: string };
+  pricing: { inputMicros: number | null; outputMicros: number | null; requestMicros?: number; source: string; updatedAt: string };
   apiKey?: string;
   baseUrl?: string;
   runtime?: 'lmstudio' | 'ollama';
@@ -266,6 +266,7 @@ function resolveModel(account: AccountRow, modelId: string,mode?:'byok'|'platfor
     requestMaxOutputTokens: Math.min(seed.capabilities.maxOutputTokens ?? 2048, 2048),
     pricing: {
       inputMicros: pricing.inputPerMillionMicros,
+      requestMicros: pricing.requestMicros ?? 0,
       outputMicros: pricing.outputPerMillionMicros,
       source: pricing.source,
       updatedAt: pricing.updatedAt,
@@ -403,6 +404,34 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
     const auth = requireAuth(req);
     const q = req.query as { q?: string; archived?: string; limit?: string };
     return { conversations: await listConversations(auth, q) };
+  });
+
+  app.post('/api/conversations/import', {bodyLimit: 1_000_000}, async (req, reply) => {
+    const auth = requireAuth(req);
+    const model = z.string().max(200).regex(/^[~\w.-]+\/[\w.:@/~-]+$/);
+    const body = parseBody(z.object({
+      modelId: model,
+      messages: z.array(z.object({
+        user: z.boolean(), text: z.string().min(1).max(100_000), label: z.string().max(200),
+      })).min(1).max(500),
+    }), req.body);
+    if (!body.messages[0]?.user || body.messages.some(m=>m.text.includes('sk-or-') || m.label.includes('sk-or-')) || body.modelId.includes('sk-or-'))
+      throw new ApiError(400,'invalid_import','Проверьте историю чата перед переносом.');
+    const id = newId('cnv'), now = nowIso();
+    tx(()=>{
+      run(`INSERT INTO conversations (id,account_id,title,model_id,created_at,updated_at) VALUES (?,?,?,?,?,?)`,
+        id, auth.account.id, 'Windows · '+body.messages[0]!.text.slice(0,96), body.modelId,now,now);
+      let parent:string|null=null;
+      for (const m of body.messages) {
+        const mid=newId('msg');
+        run(`INSERT INTO messages (id,conversation_id,parent_id,role,content,model_id,model_label,branch_index,status,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,0,'complete',?,?)`,
+          mid,id,parent,m.user?'user':'assistant',m.text,m.user?null:m.label,m.user?null:m.label,now,now);
+        parent=mid;
+      }
+    });
+    reply.code(201);
+    return conversationDetail(auth.account.id,id);
   });
 
   app.post('/api/conversations', async (req, reply) => {
@@ -633,6 +662,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
     const body = parseBody(streamSchema, req.body);
     const accountId=auth.account.id
     const requested=body.modelIds??parseJson<string[]|null>(conv.comparison_json,null)??[conv.model_id??'']
+    if (requested.some(id => id.includes('/'))) await refreshRouter();
     const local=requested.some(id=>/^(lmstudio|ollama):/.test(id))
     if(local&&!auth.account.is_local)throw new ApiError(403,'owner_only','Модели сервера доступны локальному владельцу.')
     const installed=local?(await discoverLocal()).flatMap(r=>r.models):[]
@@ -798,7 +828,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
           modelCostMicros(
             { inputTokens: r.capabilities.contextWindow ?? 1_100_000, outputTokens: r.requestMaxOutputTokens },
             { inputPerMillionMicros: r.pricing.inputMicros ?? 0, outputPerMillionMicros: r.pricing.outputMicros ?? 0 },
-          ) + 1_000;
+          ) + (r.pricing.requestMicros ?? 0) + 1_000;
       }
       return { r, messages: built.messages, inputEstimate, holdAmount, holdId: null, errorCode, errorMessage };
     });
@@ -933,6 +963,7 @@ export async function registerChatRoutes(app: FastifyInstance): Promise<void> {
       const pricesKnown = r.pricing.inputMicros !== null && r.pricing.outputMicros !== null;
       const cost = pricesKnown
         ? modelCostMicros(tokens, { inputPerMillionMicros: r.pricing.inputMicros ?? 0, outputPerMillionMicros: r.pricing.outputMicros ?? 0 })
+          + (status === 'complete' ? r.pricing.requestMicros ?? 0 : 0)
         : null;
       const now = nowIso();
       let chargedMicros = 0;

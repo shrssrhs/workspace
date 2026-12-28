@@ -1,5 +1,6 @@
 import { config } from './config.ts';
 import {request} from './providers/transport.ts'
+import { z } from 'zod';
 import type {
   LocalRuntimeStatus,
   ModelCapabilities,
@@ -18,7 +19,7 @@ export interface CloudModelSeed {
   label: string;
   description: string;
   capabilities: ModelCapabilities;
-  pricing: { inputPerMillionMicros: number | null; outputPerMillionMicros: number | null };
+  pricing: Pick<ModelPricing,'inputPerMillionMicros'|'outputPerMillionMicros'|'requestMicros'|'freeRoute'>;
 }
 
 const seeds: CloudModelSeed[] = [
@@ -106,6 +107,73 @@ const seeds: CloudModelSeed[] = [
 
 export const CLOUD_MODELS = seeds.filter((m) => !config.openrouterOnly || m.provider === 'openrouter');
 
+const routerRow = z.object({
+  id: z.string().max(200).regex(/^[~\w.-]+\/[\w.:@/~-]+$/),
+  name: z.string().min(1),
+  description: z.string().nullish(),
+  pricing: z.record(z.string(),z.unknown()).optional(),
+  context_length: z.number().nullish(),
+  architecture: z.object({ input_modalities: z.array(z.string()).optional(), output_modalities: z.array(z.string()).optional() }).optional(),
+  supported_parameters: z.array(z.string()).nullish(),
+  top_provider: z.object({ max_completion_tokens: z.number().nullish() }).nullish(),
+});
+function tokenPrice(raw?: unknown) {
+  if (typeof raw !== 'string') return null;
+  const n = Number(raw);
+  return raw?.trim() && n >= 0 && Number.isSafeInteger(Math.round(n * 1e12))
+    ? Math.ceil(Number((n * 1e12).toPrecision(12))) : null;
+}
+export function routerModels(data: unknown): CloudModelSeed[] {
+  const models = new Map<string, CloudModelSeed>();
+  if (!Array.isArray(data)) return [];
+  for (const row of data) {
+    const parsed = routerRow.safeParse(row);
+    if (!parsed.success) continue;
+    const m = parsed.data;
+    if (m.architecture?.output_modalities && !m.architecture.output_modalities.includes('text')) continue;
+    models.set(m.id, {
+      id: m.id, label: m.name.slice(0, 160), provider: 'openrouter', providerLabel: 'OpenRouter',
+      family: m.id.split('/')[0]!, description: m.description?.slice(0, 500) ?? '',
+      capabilities: { streaming: true, vision: !!m.architecture?.input_modalities?.includes('image'),
+        tools: !!m.supported_parameters?.includes('tools'), contextWindow: m.context_length ?? null,
+        maxOutputTokens: m.top_provider?.max_completion_tokens ?? null },
+      pricing: { inputPerMillionMicros: tokenPrice(m.pricing?.prompt), outputPerMillionMicros: tokenPrice(m.pricing?.completion),
+        requestMicros: Math.ceil((tokenPrice(m.pricing?.request) ?? 0)/1e6),
+        freeRoute: (m.id==='openrouter/free'||m.id.endsWith(':free')) && !!m.pricing &&
+          tokenPrice(m.pricing.prompt)===0 && tokenPrice(m.pricing.completion)===0 &&
+          Object.values(m.pricing).every(v=>tokenPrice(v)===0) },
+    });
+  }
+  return [...models.values()];
+}
+
+let fetchedAt = 0, nextCheck = 0, stale = true;
+let pending: Promise<void> | undefined;
+export async function refreshRouter(force = false) {
+  if (config.testAdapters || !config.openrouterOnly) return;
+  if (pending) return pending;
+  if (Date.now() < nextCheck && (!force || Date.now() - fetchedAt < 10_000)) return;
+  pending = (async () => {
+    try {
+      const response = await request('https://openrouter.ai/api/v1/models', {signal: AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error();
+      const rows = routerModels((await response.json() as {data: unknown}).data);
+      if (!rows.length) throw Error();
+      CLOUD_MODELS.splice(0, CLOUD_MODELS.length, ...rows);
+      fetchedAt = Date.now();
+      nextCheck = fetchedAt + 300_000;
+      stale = false;
+    } catch {
+      stale = true;
+      nextCheck = Date.now() + 30_000;
+    } finally { pending = undefined; }
+  })();
+  return pending;
+}
+export function routerStatus() {
+  return { stale, updatedAt: fetchedAt ? new Date(fetchedAt).toISOString() : null };
+}
+
 const providers = [
   {
     id: 'openai',
@@ -138,10 +206,9 @@ export function providerInfo(id: string) {
 
 export function cloudModelPricing(seed: CloudModelSeed): ModelPricing {
   return {
-    inputPerMillionMicros: seed.pricing.inputPerMillionMicros,
-    outputPerMillionMicros: seed.pricing.outputPerMillionMicros,
+    ...seed.pricing,
     source: seed.provider === 'openrouter' ? 'https://openrouter.ai/api/v1/models' : CATALOG_SOURCE,
-    updatedAt: seed.provider === 'openrouter' ? '2026-12-27' : CATALOG_UPDATED_AT,
+    updatedAt: seed.provider === 'openrouter' ? routerStatus().updatedAt?.slice(0,10) ?? '2026-12-27' : CATALOG_UPDATED_AT,
     note:
       seed.pricing.inputPerMillionMicros === null
         ? 'Провайдер не передал подтверждённую цену'

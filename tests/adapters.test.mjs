@@ -96,6 +96,28 @@ test('isolated model transports · SSE, NDJSON, failed column, branch', async ()
   await api(path, {}, 200, 'DELETE');
   await api(path, undefined, 404);
 });
+test('OpenRouter catalog preserves aliases, capabilities and exact per-token price units', async () => {
+  const {routerModels}=await import('../server/src/catalog.ts');
+  const model={id:'~org/some-new-model:free',name:'Example',architecture:{input_modalities:['image','text'],output_modalities:['text']},pricing:{prompt:'0.000000035',completion:'0.0000001405'}};
+  const rows=routerModels([model,model,{...model,id:'bad id'},{...model,id:'org/auto',pricing:{prompt:'-1'}},{...model,id:'org/image',architecture:{output_modalities:['image']}}]);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].capabilities.vision,true);
+  assert.equal(rows[0].pricing.inputPerMillionMicros,35000);
+  assert.equal(rows[0].pricing.outputPerMillionMicros,140500);
+  assert.equal(rows[1].pricing.inputPerMillionMicros,null);
+  const [paid]=routerModels([{...model,pricing:{prompt:'0',completion:'0',request:'0.1'}}]);
+  assert.equal(paid.pricing.freeRoute,false);
+  assert.equal(paid.pricing.requestMicros,100000);
+});
+test('native text copy preserves message ancestry, rejects accidental secrets and does not invoke a model', async () => {
+  const modelId='openrouter/free';
+  const messages=[{user:true,text:'offline question',label:'You'},{user:false,text:'offline answer',label:modelId}];
+  const result=await api('conversations/import',{modelId,messages},201);
+  assert.equal(result.messages.length,2);
+  assert.equal(result.messages[1].parentId,result.messages[0].id);
+  assert.equal(result.messages[1].modelId,modelId);
+  await api('conversations/import',{modelId,messages:[{...messages[0],text:'sk-or-fixture'}]},400);
+});
 test('OpenRouter personal key: reject, encrypt, stream, remove and block reuse', async () => {
   const path = 'providers/openrouter/key';
   const apiKey = 'fixture-router-key';

@@ -21,15 +21,51 @@ import katex from 'rehype-katex';
 import highlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.css';
-import { account, act, api, date, headers, money, notice, refresh, Tabs, useData, useT } from './ui';
+import { account, act, api, date, headers, money, notice, refresh, Tabs, useData, useT, Modal, qc } from './ui';
 import type { ConversationDTO, LocalRuntimeStatus, MessageDTO, ModelDescriptor } from '../../shared/types';
 type Catalog = {
+  catalog: {source:string; stale?:boolean; updatedAt:string|null};
   local: LocalRuntimeStatus[];
   deviceLocal: LocalRuntimeStatus[];
   cloud: ModelDescriptor[];
   builtin: ModelDescriptor[];
   favorites: string[];
 };
+const free = (m:ModelDescriptor) => m.pricing.freeRoute ?? (m.id==='openrouter/free' && m.pricing.inputPerMillionMicros===0 && m.pricing.outputPerMillionMicros===0);
+function CatalogStatus({data}:{data:Catalog}) {
+  const t=useT(), [loading,setLoading]=useState(false);
+  if(data.catalog.source!=='OpenRouter') return null;
+  return <div className="row"><small>OpenRouter · {data.cloud.length} · {data.catalog.stale
+    ? t('Нет связи, резервный список','Offline, fallback list')
+    : date(data.catalog.updatedAt!)}</small>
+    <button disabled={loading} onClick={async()=>{
+      setLoading(true);
+      try { qc.setQueryData(['models'],await api('models?refresh=1')); }
+      catch { notice(t('Не удалось обновить','Refresh failed')); }
+      finally {setLoading(false);}
+    }}>{loading?'…':t('Обновить','Refresh')}</button></div>
+}
+function Picker({models,ids,index,choose,close}:{models:ModelDescriptor[];ids:string[];index:number;choose:(id:string)=>void;close:()=>void}) {
+  const t=useT(), [q,search]=useState(''), [filter,set]=useState(''), {data}=useData<Catalog>('models');
+  const rows=models.filter(m=>(m.label+' '+m.id+' '+m.providerLabel).toLowerCase().includes(q.trim().toLowerCase())
+    && (!filter || (filter==='free'?free(m):filter==='fav'?data?.favorites.includes(m.id):m.capabilities.vision)));
+  return <Modal title={t('Выбрать модель','Choose model')} close={close}>
+    {data && <CatalogStatus data={data}/>}
+    <input type="search" value={q} onChange={e=>search(e.target.value)} placeholder={t('Название, ID или провайдер','Name, ID or provider')}/>
+    <div className="picker-filters">{[['',t('Все','All')],['free','Free'],['vision','Vision'],['fav','★']].map(([id,label])=>
+      <button key={id} aria-pressed={filter===id} onClick={()=>set(id!)}>{label}</button>)}</div>
+    <div className="picker-results" key={filter+q}>
+      {!rows.length && <p>{t('Нет совпадений','No matches')}</p>}
+      {rows.map(m=><button key={m.id} disabled={ids.includes(m.id)&&ids[index]!==m.id}
+        aria-pressed={ids[index]===m.id} onClick={()=>choose(m.id)}>
+        <b>{m.label}</b><small>{m.id}</small>
+        <small>{m.capabilities.contextWindow?.toLocaleString()??'—'} · {m.source==='local'?m.providerLabel:free(m)?'Free':m.pricing.requestMicros?`${money(m.pricing.requestMicros)} / ${t('запрос','request')}`:
+          `${money(m.pricing.inputPerMillionMicros)} / ${money(m.pricing.outputPerMillionMicros)} · 1M`}
+          {m.capabilities.vision?' · Vision':''}</small>
+      </button>)}
+    </div>
+  </Modal>
+}
 type Detail = { conversation: ConversationDTO; messages: MessageDTO[] };
 const gb = (n?: number | null) => (n ? (n / 2 ** 30).toFixed(2) + ' GiB' : '—');
 export default function Models() {
@@ -39,7 +75,7 @@ export default function Models() {
   const testMode = useContext(account).testAdapters;
   const [q, search] = useState(''),
     [archive, setArchive] = useState(false),
-    [scope, select] = useState('Local'),
+    [scope, select] = useState(testMode?'Local':'Cloud'),
     [filter, setFilter] = useState(''),
     [device, pc] = useState('');
   const { data: d } = useData<Catalog>('models');
@@ -52,7 +88,7 @@ export default function Models() {
     return (
       <Chat
         id={page === 'new' ? '' : page}
-        models={[...d.builtin, ...d.local.flatMap((r) => r.models), ...d.cloud]}
+        models={d.catalog.source==='OpenRouter'?[...d.cloud,...d.builtin]:[...d.builtin, ...d.local.flatMap((r) => r.models), ...d.cloud]}
       />
     );
   const rows = scope === 'Cloud' ? d.cloud : [...(!device ? d.builtin : []), ...runtimes.flatMap((r) => r.models)];
@@ -78,11 +114,13 @@ export default function Models() {
       <input type="search" placeholder={t('Поиск', 'Search')} value={q} onChange={(e) => search(e.target.value)} />
       {catalog ? (
         <>
+          {scope==='Cloud' && <CatalogStatus data={d}/>}
           <div className="inline">
             <Tabs items={['Local', 'Cloud']} value={scope} set={select} />
             <select value={filter} onChange={(e) => setFilter(e.target.value)}>
               <option value="">{t('Все', 'All')}</option>
               <option value="fav">★ {t('Избранное', 'Favorites')}</option>
+              <option value="free">Free</option>
               <option value="vision">{t('Изображения', 'Images')}</option>
               <option value="tools">{t('Инструменты', 'Tools')}</option>
               <option value="available">{t('Доступны', 'Available')}</option>
@@ -115,9 +153,9 @@ export default function Models() {
           {rows
             .filter(
               (m) =>
-                (m.label + m.providerLabel).toLowerCase().includes(q.toLowerCase()) &&
+                (m.label + m.providerLabel + m.id).toLowerCase().includes(q.toLowerCase()) &&
                 (!filter ||
-                  (filter === 'fav'
+                  (filter === 'free' ? free(m) : filter === 'fav'
                     ? d.favorites.includes(m.id)
                     : filter === 'available'
                       ? m.available
@@ -156,12 +194,12 @@ export default function Models() {
                     </small>
                   ) : (
                     <small>
-                      {money(p.inputPerMillionMicros)} / {money(p.outputPerMillionMicros)} · {p.source} ·{' '}
+                      {p.requestMicros?`${money(p.requestMicros)} / ${t('запрос','request')}`:`${money(p.inputPerMillionMicros)} / ${money(p.outputPerMillionMicros)}`} · {p.source} ·{' '}
                       {p.updatedAt}
                     </small>
                   )}
                   <p>{m.availabilityNote}</p>
-                  {m.chatRoutable ? (
+                  {m.chatRoutable || m.provider==='openrouter' ? (
                     <Link className="btn" to={'/models/new?model=' + encodeURIComponent(m.id)}>
                       {t('Новый чат', 'New chat')}
                     </Link>
@@ -220,6 +258,7 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
   const key = a.id + ':draft:' + id;
   const [text, set] = useState(() => sessionStorage.getItem(key) || ''),
     [selection, choose] = useState<string[]>(),
+    [picker, openPicker] = useState<number>(),
     [messages, write] = useState<MessageDTO[]>(),
     [busy, lock] = useState(false),
     [parent, edit] = useState<string | null>(),
@@ -232,7 +271,7 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
   const ids = selection ??
     data?.conversation.comparison ?? [
       data?.conversation.modelId || new URLSearchParams(location.search).get('model') ||
-      (!id && models.find(m => m.id === 'openrouter/free' && m.modes?.byok)?.id) || models[0].id,
+      (!id && models.find(m => m.id === 'openrouter/free' && (m.modes?.byok || models[0].provider==='openrouter'))?.id) || models[0].id,
     ];
   const selected = ids.map((i) => models.find((m) => m.id === i));
   const [modes, setModes] = useState<Record<string, string>>({});
@@ -246,6 +285,10 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
   }
   async function send(retry?: MessageDTO) {
     if (busy || (!retry && !text.trim())) return;
+    if (!retry && selected.some(m=>!m?.chatRoutable)) {
+      notice(t('Выберите доступную модель или подключите ключ','Choose an available model or connect your key'));
+      return;
+    }
     if (!retry && text.includes('sk-or-')) {
       notice(t('Введите ключ в разделе OpenRouter, а не в чате.', 'Enter the key in OpenRouter settings, not here.'));
       return;
@@ -457,26 +500,18 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
           );
         })}
       <section className="composer stack">
+        {picker!==undefined && <Picker models={models} ids={ids} index={picker} close={()=>openPicker(undefined)}
+          choose={model=>{
+            if (!rows.length || model===ids[picker] || confirm(t('Новая модель получит историю ветки. Продолжить?', 'Share history with new model?'))) {
+              const next=[...ids]; next[picker]=model; choose(next); openPicker(undefined);
+            }
+          }}/>}
+        {selected.some(m=>m?.provider==='openrouter'&&!m.chatRoutable) && <Link to="/openrouter">{t('Подключить ключ OpenRouter','Connect OpenRouter key')} →</Link>}
         {ids.map((id, i) => (
           <div className="row" key={i}>
-            <select
-              disabled={busy}
-              value={id}
-              onChange={(e) => {
-                if (
-                  !rows.length ||
-                  confirm(t('Новая модель получит историю ветки. Продолжить?', 'Share history with new model?'))
-                )
-                  choose(ids.map((v, j) => (i === j ? e.target.value : v)));
-              }}
-            >
-              {models.map((m) => (
-                <option key={m.id} disabled={ids.includes(m.id) && m.id !== id} value={m.id}>
-                  {m.label}
-                  {!m.chatRoutable ? ' · offline' : ''}
-                </option>
-              ))}
-            </select>
+            <button className="model-trigger" disabled={busy} onClick={()=>openPicker(i)}>
+              <span>{selected[i]?.label??id}</span> ▾
+            </button>
             {i > 0 && (
               <button disabled={busy} onClick={() => choose(ids.filter((v) => v !== id))}>
                 −
@@ -485,7 +520,7 @@ function Chat({ id, models }: { id: string; models: ModelDescriptor[] }) {
             {i === 0 && ids.length < 3 && (
               <button
                 disabled={busy}
-                onClick={() => choose([...ids, models.find((m) => !ids.includes(m.id))!.id])}
+                onClick={() => openPicker(ids.length)}
               >
                 + {t('Сравнить', 'Compare')}
               </button>

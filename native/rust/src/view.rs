@@ -70,7 +70,7 @@ impl Workspace {
             .min_h_0()
             .flex_1();
         for (i, c) in self.chats.iter().enumerate() {
-            if c.messages.is_empty() {
+            if c.messages.is_empty() || c.archived {
                 continue;
             }
             let active = self.page == Page::Chat && self.active == i;
@@ -78,6 +78,51 @@ impl Workspace {
                 button(("chat", i), c.title(), Command::Chat(i), false, cx)
                     .justify_start()
                     .flex_shrink_0()
+                    .bg(rgb(if active { EDGE } else { 0x111114 })),
+            );
+        }
+        let mut nav = col().gap_1();
+        for (i, (name, cmd, active)) in [
+            ("⌂    Главная", Command::Home, self.page == Page::Home),
+            ("◇    Модели", Command::Catalog, self.page == Page::Catalog),
+            (
+                "▤    Общие чаты",
+                Command::Panel("conversations"),
+                matches!(self.page, Page::Shared | Page::Panel("conversations")),
+            ),
+            (
+                "▷    Агенты",
+                Command::Agents,
+                matches!(self.page, Page::Agents | Page::Run),
+            ),
+            (
+                "▣    Машины",
+                Command::Panel("devices"),
+                self.page == Page::Panel("devices"),
+            ),
+            (
+                "$    Расходы",
+                Command::Panel("usage"),
+                self.page == Page::Panel("usage"),
+            ),
+            (
+                "○    Уведомления",
+                Command::Panel("notifications"),
+                self.page == Page::Panel("notifications"),
+            ),
+            (
+                "◎    Профиль",
+                Command::Panel("profile"),
+                self.page == Page::Panel("profile"),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            nav = nav.child(
+                button(("nav", i), name, cmd, false, cx)
+                    .h(px(31.))
+                    .justify_start()
                     .bg(rgb(if active { EDGE } else { 0x111114 })),
             );
         }
@@ -98,8 +143,17 @@ impl Workspace {
                 ),
             )
             .child(button("new", "＋   Новый чат", Command::New, true, cx))
-            .child(button("agents", "Агенты", Command::Agents, false, cx))
-            .child(note("ИСТОРИЯ").mt_5().px_2())
+            .child(nav)
+            .child(
+                button(
+                    "history-link",
+                    "Чаты   /   Поиск и архив",
+                    Command::History,
+                    false,
+                    cx,
+                )
+                .h(px(30.)),
+            )
             .child(list)
             .child(button(
                 "keys",
@@ -112,7 +166,600 @@ impl Workspace {
                 false,
                 cx,
             ))
-            .child(note("Windows   /   Rust  ·  0.1").px_2())
+    }
+
+    fn home(&self, cx: &mut Context<Self>) -> Div {
+        let mut recent = col().flex_1().min_h_0().id("recent").overflow_y_scroll();
+        for (i, c) in self
+            .chats
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.messages.is_empty() && !c.archived)
+            .take(12)
+        {
+            recent = recent.child(
+                button(
+                    ("recent", i),
+                    format!("{}    ·    {}", c.title(), c.model),
+                    Command::Chat(i),
+                    false,
+                    cx,
+                )
+                .justify_start(),
+            );
+        }
+        if self
+            .chats
+            .iter()
+            .all(|c| c.messages.is_empty() || c.archived)
+        {
+            recent = recent.child(note("Здесь появятся ваши локальные чаты."));
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .gap_4()
+            .child(
+                row()
+                    .justify_between()
+                    .child(heading("Главная"))
+                    .child(button(
+                        "overview",
+                        "Сводка за неделю  →",
+                        Command::Panel("home"),
+                        false,
+                        cx,
+                    )),
+            )
+            .child(
+                card()
+                    .gap_4()
+                    .child(note("WORKSPACE    /    OPENROUTER"))
+                    .child(heading("С чего начнём?"))
+                    .child(note(self.catalog_status()))
+                    .child(
+                        row()
+                            .child(button("begin", "Новый чат   ↗", Command::New, true, cx))
+                            .child(button(
+                                "browse",
+                                "Выбрать модель   ▾",
+                                Command::Catalog,
+                                false,
+                                cx,
+                            ))
+                            .child(button(
+                                "tasks",
+                                "Запустить агента",
+                                Command::Agents,
+                                false,
+                                cx,
+                            )),
+                    ),
+            )
+            .child(
+                row()
+                    .child(
+                        button(
+                            "account",
+                            if self.connected {
+                                "Настройки ключа"
+                            } else {
+                                "Подключить OpenRouter"
+                            },
+                            Command::Key,
+                            false,
+                            cx,
+                        )
+                        .flex_1(),
+                    )
+                    .child(
+                        button(
+                            "phone",
+                            "Чаты с телефона   →",
+                            Command::Panel("conversations"),
+                            false,
+                            cx,
+                        )
+                        .flex_1(),
+                    ),
+            )
+            .child(note("НЕДАВНИЕ   /   НА ЭТОМ ПК").mt_3())
+            .child(recent)
+    }
+
+    fn history(&self, cx: &mut Context<Self>) -> Div {
+        let q = self.history_search.read(cx).value().to_lowercase();
+        let mut list = col().flex_1().min_h_0().id("all-chats").overflow_y_scroll();
+        for (i, c) in self.chats.iter().enumerate() {
+            if c.archived != self.archived
+                || c.messages.is_empty()
+                || !c
+                    .messages
+                    .iter()
+                    .any(|m| m.text.to_lowercase().contains(&q))
+            {
+                continue;
+            }
+            list = list.child(
+                button(
+                    ("local", i),
+                    format!("{}   ·   {}", c.title(), c.model),
+                    Command::Chat(i),
+                    false,
+                    cx,
+                )
+                .justify_start(),
+            );
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                row()
+                    .justify_between()
+                    .child(heading(if self.archived {
+                        "Архив"
+                    } else {
+                        "Чаты на этом ПК"
+                    }))
+                    .child(button(
+                        "switch",
+                        if self.archived {
+                            "Активные"
+                        } else {
+                            "Архив"
+                        },
+                        Command::ShowArchive,
+                        false,
+                        cx,
+                    )),
+            )
+            .child(Input::new(&self.history_search))
+            .child(list)
+    }
+
+    fn catalog_status(&self) -> String {
+        if self.catalog_busy {
+            "Обновляю каталог OpenRouter…".into()
+        } else if self.catalog_error {
+            format!(
+                "Нет связи с OpenRouter. В памяти: {}. Нажмите «Обновить».",
+                self.models.len()
+            )
+        } else {
+            format!(
+                "{} моделей   ·   {} бесплатных   ·   OpenRouter",
+                self.models.len(),
+                self.models.iter().filter(|m| m.free).count()
+            )
+        }
+    }
+
+    fn catalog(&self, cx: &mut Context<Self>) -> Div {
+        let q = self.search.read(cx).value().trim().to_lowercase();
+        let mut filters = row();
+        for (i, title) in ["Все", "Free", "Vision", "★ Избранное"].iter().enumerate()
+        {
+            filters = filters.child(
+                button(
+                    ("filter", i),
+                    *title,
+                    Command::Filter(i as u8),
+                    self.filter == i as u8,
+                    cx,
+                )
+                .h(px(32.)),
+            );
+        }
+        let mut list = col()
+            .gap_1()
+            .flex_1()
+            .min_h_0()
+            .id("models")
+            .track_scroll(&self.model_scroll)
+            .overflow_y_scroll();
+        let mut count = 0;
+        for (i, m) in self.models.iter().enumerate() {
+            let fav = self.favorites.contains(&m.id);
+            if !(match self.filter {
+                1 => m.free,
+                2 => m.vision,
+                3 => fav,
+                _ => true,
+            }) || !(m.name.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q))
+            {
+                continue;
+            }
+            count += 1;
+            let selected = self.chats[self.active].model == m.id || self.compare.contains(&m.id);
+            list = list.child(
+                row()
+                    .flex_shrink_0()
+                    .child(
+                        row()
+                            .id(("choose", i))
+                            .min_w_0()
+                            .flex_1()
+                            .rounded_lg()
+                            .px_3()
+                            .py_2()
+                            .cursor_pointer()
+                            .bg(rgb(if selected { EDGE } else { PANEL }))
+                            .hover(|el| el.bg(rgb(0x313137)))
+                            .child(
+                                col()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(div().truncate().child(format!(
+                                        "{}{}",
+                                        if selected { "✓  " } else { "" },
+                                        m.name
+                                    )))
+                                    .child(note(m.id.clone()).truncate()),
+                            )
+                            .child(note(m.details.clone()).flex_shrink_0())
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.command(Command::Model(i), w, cx)
+                            })),
+                    )
+                    .child(button(
+                        ("favorite", i),
+                        if fav { "★" } else { "☆" },
+                        Command::Favorite(i),
+                        false,
+                        cx,
+                    )),
+            );
+        }
+        if count == 0 && !self.catalog_busy {
+            list = list.child(note(
+                "Нет совпадений. Измените фильтр или обновите каталог.",
+            ));
+        }
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                row()
+                    .justify_between()
+                    .child(heading(if self.comparing {
+                        "Добавить для сравнения"
+                    } else {
+                        "Модели"
+                    }))
+                    .child(
+                        row()
+                            .child(button(
+                                "refresh-models",
+                                "Обновить",
+                                Command::Reload,
+                                false,
+                                cx,
+                            ))
+                            .child(button(
+                                "close-list",
+                                if self.agent_picker {
+                                    "К агентам"
+                                } else {
+                                    "К чату"
+                                },
+                                Command::Back,
+                                false,
+                                cx,
+                            )),
+                    ),
+            )
+            .child(note(self.catalog_status()))
+            .child(Input::new(&self.search))
+            .child(filters)
+            .child(note(format!(
+                "Найдено: {count}    /    Контекст   ·   вход / выход за 1 млн токенов, USD"
+            )))
+            .child(list)
+    }
+
+    fn dashboard(&self, name: &'static str, cx: &mut Context<Self>) -> Div {
+        let p = &self.panel;
+        let title = match name {
+            "devices" => "Машины",
+            "usage" => "Расходы",
+            "profile" => "Профиль",
+            "notifications" => "Уведомления",
+            "home" => "Сводка за неделю",
+            "conversation" => "Общий чат",
+            _ => "Общие чаты",
+        };
+        let mut body = col()
+            .flex_1()
+            .min_h_0()
+            .id(("panel", name.len()))
+            .overflow_y_scroll();
+        let money = |v: &Value| format!("${:.4}", v.as_f64().unwrap_or_default() / 1e6);
+        let rows = |a: &Value| a.as_array().cloned().unwrap_or_default();
+        if name == "usage" {
+            let mut periods = row();
+            for (i, s) in ["Сегодня", "7 дней", "30 дней", "Всё время"]
+                .iter()
+                .enumerate()
+            {
+                periods = periods.child(button(
+                    ("period", i),
+                    *s,
+                    Command::Period(i),
+                    i == self.period,
+                    cx,
+                ));
+            }
+            body = body
+                .child(periods)
+                .child(note(
+                    "Здесь расходы сервера. Прямые запросы Windows учитывает OpenRouter.",
+                ))
+                .child(button(
+                    "credits",
+                    "Расходы ключа Windows",
+                    Command::Panel("credits"),
+                    false,
+                    cx,
+                ));
+        }
+        if !p.is_null() {
+            match name {
+                "home" => {
+                    let c = &p["counts"];
+                    body = body.child(
+                        card()
+                            .child(heading(format!(
+                                "{} активных   ·   {} ждут решения",
+                                c["active"], c["awaitingApproval"]
+                            )))
+                            .child(note(format!(
+                                "Расходы сервера: {}   ·   Новых уведомлений: {}",
+                                money(&p["spend"]["totalMicros"]),
+                                c["unreadNotifications"]
+                            )))
+                            .child(button(
+                                "all-agents",
+                                "Перейти к агентам",
+                                Command::Agents,
+                                false,
+                                cx,
+                            )),
+                    );
+                    for r in rows(&p["recentRuns"]) {
+                        body = body.child(
+                            card()
+                                .child(field(&r, "title"))
+                                .child(note(field(&r, "status"))),
+                        );
+                    }
+                }
+                "devices" => {
+                    body=body.child(card().child("Этот компьютер   ·   Windows").child(note("Локальный сервер 127.0.0.1:8788   ·   Аренда отключена в режиме OpenRouter."))
+                    .child(button("pair","Подключить свой ПК",Command::Pair,false,cx)));
+                    if rows(p).is_empty() {
+                        body = body.child(note("Другие устройства не подключены."));
+                    }
+                    for (i, d) in rows(p).iter().enumerate() {
+                        body = body.child(
+                            card()
+                                .child(field(d, "name"))
+                                .child(note(format!(
+                                    "{}   ·   {}   ·   {}",
+                                    field(d, "platform"),
+                                    field(d, "status"),
+                                    field(d, "lastSeenAt")
+                                )))
+                                .child(note(field(&d["telemetry"], "cpuModel")))
+                                .child(button(
+                                    ("revoke", i),
+                                    "Отозвать доступ",
+                                    Command::Revoke(i),
+                                    false,
+                                    cx,
+                                )),
+                        );
+                    }
+                }
+                "pair" => {
+                    body=body.child(card().child(heading(field(p,"code"))).child(note("Введите этот код в workspace-agent на втором ПК. Срок действия — 3 минуты."))
+                    .child(note(format!("{}   ·   {}",field(p,"status"),field(p,"name"))))
+                    .child(button("check-pair","Проверить подключение",Command::CheckPair,false,cx))
+                    .when(p["status"]=="claimed",|el|el.child(button("confirm-pair","Подтвердить устройство",Command::ConfirmPair,true,cx))));
+                }
+                "usage" => {
+                    body = body.child(
+                        card()
+                            .child(heading(format!(
+                                "{}   ·   тестовый баланс",
+                                money(&p["balance"]["availableMicros"])
+                            )))
+                            .child(note(format!(
+                                "Списано: {}   ·   BYOK и справочные: {}   ·   Резерв: {}",
+                                money(&p["totals"]["billableMicros"]),
+                                money(&p["totals"]["referenceMicros"]),
+                                money(&p["balance"]["reservedMicros"])
+                            ))),
+                    );
+                    for e in rows(&p["entries"]) {
+                        body = body.child(
+                            row()
+                                .justify_between()
+                                .child(note(field(&e, "description")).flex_1())
+                                .child(money(&e["amountMicros"])),
+                        );
+                    }
+                }
+                "credits" => {
+                    body = body.child(
+                        card()
+                            .child(heading(format!("${}   ·   OpenRouter", p["usage"])))
+                            .child(note(format!(
+                                "Сегодня: ${}   ·   За месяц: ${}",
+                                p["usage_daily"], p["usage_monthly"]
+                            )))
+                            .child(note(format!(
+                                "Лимит: {}",
+                                p["limit"]
+                                    .as_f64()
+                                    .map(|n| format!("${n}"))
+                                    .unwrap_or("не задан".into())
+                            ))),
+                    );
+                }
+                "profile" => {
+                    let a = &p["account"];
+                    body = body.child(
+                        card()
+                            .child(heading(field(a, "name")))
+                            .child(
+                                row()
+                                    .child(div().flex_1().child(Input::new(&self.profile_name)))
+                                    .child(button(
+                                        "rename",
+                                        "Изменить имя",
+                                        Command::Rename,
+                                        false,
+                                        cx,
+                                    )),
+                            )
+                            .child(note(field(a, "email")))
+                            .child(note(format!(
+                                "Язык веб-версии: {}   ·   Лимит: {}",
+                                field(a, "locale"),
+                                money(&a["spendLimitMicros"])
+                            )))
+                            .child(button(
+                                "manage",
+                                "OpenRouter   /   Управление ключом Windows",
+                                Command::Key,
+                                true,
+                                cx,
+                            ))
+                            .child(button(
+                                "sessions",
+                                "Сеансы сервера",
+                                Command::Panel("sessions"),
+                                false,
+                                cx,
+                            )),
+                    );
+                }
+                "sessions" => {
+                    for (i, s) in rows(&p["sessions"]).iter().enumerate() {
+                        body = body.child(
+                            card()
+                                .child(field(s, "userAgent"))
+                                .child(note(field(s, "lastSeenAt")))
+                                .when(s["current"] == false, |el| {
+                                    el.child(button(
+                                        ("end", i),
+                                        "Завершить сеанс",
+                                        Command::EndSession(i),
+                                        false,
+                                        cx,
+                                    ))
+                                }),
+                        );
+                    }
+                }
+                "notifications" => {
+                    body = body.child(note(format!("Непрочитанных: {}", p["unread"])));
+                    for (i, n) in rows(&p["notifications"]).iter().enumerate() {
+                        body = body.child(
+                            card()
+                                .child(field(n, "title"))
+                                .child(note(field(n, "body")))
+                                .when(n["readAt"].is_null(), |el| {
+                                    el.child(button(
+                                        ("read", i),
+                                        "Прочитано",
+                                        Command::Read(i),
+                                        false,
+                                        cx,
+                                    ))
+                                })
+                                .when(n["runId"].is_string(), |el| {
+                                    el.child(button(
+                                        ("related", i),
+                                        "К задаче",
+                                        Command::Related(i),
+                                        false,
+                                        cx,
+                                    ))
+                                }),
+                        );
+                    }
+                }
+                "conversation" => {
+                    body = body.child(heading(field(&p["conversation"], "title")));
+                    body=body.child(note("Копия доступна в веб-версии и на телефоне. Для ответа с ключом Windows скопируйте последнюю текстовую ветку."))
+                        .child(button("import","Продолжить в приватной копии",Command::Import,false,cx));
+                    for m in rows(&p["messages"]) {
+                        body = body.child(
+                            card()
+                                .child(note(if m["role"] == "user" {
+                                    "Вы".into()
+                                } else {
+                                    field(&m, "modelId")
+                                }))
+                                .child(field(&m, "content")),
+                        );
+                    }
+                }
+                _ => {
+                    body=body.child(note("Чаты сервера с телефона и веб-версии. Приватные чаты Windows остаются на этом ПК."));
+                    if rows(&p["conversations"]).is_empty() {
+                        body = body.child(note("Здесь пока нет чатов."));
+                    }
+                    for (i, c) in rows(&p["conversations"]).iter().enumerate() {
+                        body = body.child(
+                            button(
+                                ("shared", i),
+                                format!("{}   ·   {}", field(c, "title"), field(c, "modelId")),
+                                Command::Shared(i),
+                                false,
+                                cx,
+                            )
+                            .justify_start(),
+                        );
+                    }
+                }
+            }
+        }
+        let back = match name {
+            "conversation" => Some("conversations"),
+            "pair" => Some("devices"),
+            "sessions" => Some("profile"),
+            "credits" => Some("usage"),
+            _ => None,
+        };
+        col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                row()
+                    .justify_between()
+                    .child(heading(match name {
+                        "pair" => "Подключение ПК",
+                        "sessions" => "Сеансы",
+                        "credits" => "Расходы ключа",
+                        _ => title,
+                    }))
+                    .child(button(
+                        "panel-refresh",
+                        if back.is_some() {
+                            "← Назад"
+                        } else {
+                            "Обновить"
+                        },
+                        Command::Panel(back.unwrap_or(name)),
+                        false,
+                        cx,
+                    )),
+            )
+            .child(body)
     }
 
     fn settings(&self, cx: &mut Context<Self>) -> Div {
@@ -144,13 +791,36 @@ impl Workspace {
 
     fn chat(&self, cx: &mut Context<Self>) -> Div {
         let chat = &self.chats[self.active];
-        let mut models = row();
-        for (i, (_, name)) in MODELS.iter().enumerate() {
+        let name = self
+            .model(&chat.model)
+            .map_or(chat.model.as_str(), |m| m.name.as_str());
+        let mut models = row().child(
+            button(
+                "selector",
+                format!("{name}   ▾"),
+                Command::Catalog,
+                false,
+                cx,
+            )
+            .min_w_0()
+            .flex_1()
+            .justify_start(),
+        );
+        if self.compare.len() < 2 {
             models = models.child(button(
-                ("model", i),
-                *name,
-                Command::Model(i),
-                chat.model == i,
+                "compare",
+                "＋ Сравнить",
+                Command::Compare,
+                false,
+                cx,
+            ));
+        }
+        if !self.compare.is_empty() {
+            models = models.child(button(
+                "reset",
+                "Сбросить",
+                Command::ClearCompare,
+                false,
                 cx,
             ));
         }
@@ -158,7 +828,20 @@ impl Workspace {
             .justify_between()
             .child(heading(chat.title()).truncate().flex_1());
         if !chat.messages.is_empty() {
-            top = top.child(button("del", "Удалить", Command::Delete, false, cx));
+            top = top
+                .child(button("share", "На телефон", Command::Share, false, cx))
+                .child(button(
+                    "archive",
+                    if chat.archived {
+                        "Из архива"
+                    } else {
+                        "В архив"
+                    },
+                    Command::Archive,
+                    false,
+                    cx,
+                ))
+                .child(button("del", "Удалить", Command::Delete, false, cx));
         }
         let mut body = col()
             .flex_1()
@@ -183,9 +866,27 @@ impl Workspace {
         for (i, m) in chat.messages.iter().enumerate() {
             let mut message = card()
                 .bg(rgb(if m.user { PANEL } else { BG }))
-                .child(row().justify_between().child(note(m.label.clone())).child(
-                    button(("copy", i), "Копировать", Command::Copy(i), false, cx).h(px(27.)),
-                ))
+                .child(
+                    row()
+                        .justify_between()
+                        .child(note(m.label.clone()).flex_1().truncate())
+                        .when(m.user, |el| {
+                            el.child(
+                                button(
+                                    ("branch", i),
+                                    "Изменить в новой ветке",
+                                    Command::Branch(i),
+                                    false,
+                                    cx,
+                                )
+                                .h(px(27.)),
+                            )
+                        })
+                        .child(
+                            button(("copy", i), "Копировать", Command::Copy(i), false, cx)
+                                .h(px(27.)),
+                        ),
+                )
                 .child(
                     div()
                         .line_height(px(23.))
@@ -198,6 +899,15 @@ impl Workspace {
                 } else {
                     "Ответ прерван"
                 }));
+            }
+            if m.alternative && m.complete {
+                message = message.child(button(
+                    ("use", i),
+                    "Использовать этот ответ в истории",
+                    Command::Use(i),
+                    false,
+                    cx,
+                ));
             }
             body = body.child(message);
         }
@@ -223,10 +933,28 @@ impl Workspace {
             .min_h_0()
             .child(top)
             .child(models)
+            .when(!self.compare.is_empty(), |el| {
+                el.child(note(format!(
+                    "Сравнение: {}   ·   В историю войдёт один ответ",
+                    self.compare.join("  / ")
+                )))
+            })
             .child(body)
             .child(
                 card()
                     .p_3()
+                    .when(!self.images.is_empty(), |el| {
+                        el.child(
+                            note(
+                                self.images
+                                    .iter()
+                                    .map(|(name, _)| name.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("  ·  "),
+                            )
+                            .truncate(),
+                        )
+                    })
                     .child(
                         Input::new(&self.draft)
                             .appearance(false)
@@ -235,11 +963,26 @@ impl Workspace {
                     .child(
                         row()
                             .justify_between()
-                            .child(note(if chat.model == 0 {
-                                "Free   /   действуют лимиты провайдера"
-                            } else {
-                                "Оплата с баланса OpenRouter"
-                            }))
+                            .child(button(
+                                "images",
+                                if self.images.is_empty() {
+                                    "+ Фото"
+                                } else {
+                                    "Убрать фото"
+                                },
+                                Command::Attach,
+                                false,
+                                cx,
+                            ))
+                            .child(note(
+                                if self.model(&chat.model).is_some_and(|m| m.free)
+                                    && self.compare.is_empty()
+                                {
+                                    "Free   /   действуют лимиты провайдера"
+                                } else {
+                                    "Оплата с баланса OpenRouter"
+                                },
+                            ))
                             .child(send),
                     ),
             )
@@ -272,8 +1015,9 @@ impl Workspace {
         }
         col().flex_1().min_h_0().child(row().justify_between().child(heading("Агенты")).child(button("reload","Обновить",Command::Agents,false,cx)))
             .child(card().child("reading-list   /   Исправить поиск по названию")
-                .child(note("Встроенный сценарий на локальном сервере :8788. Ключ из этого клиента не используется."))
-                .child(button("run","Запустить демо",Command::Start,true,cx)))
+                .child(note("Демо не использует ИИ. Для выбора исправления с ИИ используется модель текущего чата и отдельный ключ веб-версии."))
+                .child(note(self.chats[self.active].model.clone()))
+                .child(row().child(button("run","Запустить демо",Command::Start,true,cx)).child(button("guided","С моделью",Command::Guided,false,cx)).child(button("choose-agent","Выбрать модель",Command::Catalog,false,cx))))
             .child(list)
     }
 
@@ -291,6 +1035,39 @@ impl Workspace {
                 field(r, "status"),
                 r["elapsedMs"].as_u64().unwrap_or(0) / 1000
             )));
+        if matches!(
+            r["status"].as_str(),
+            Some("queued" | "preparing" | "running" | "paused" | "awaiting_approval" | "pausing")
+        ) {
+            body = body.child(
+                row()
+                    .when(r["status"] == "running", |el| {
+                        el.child(button(
+                            "pause",
+                            "Пауза",
+                            Command::Control("pause"),
+                            false,
+                            cx,
+                        ))
+                    })
+                    .when(r["status"] == "paused", |el| {
+                        el.child(button(
+                            "resume",
+                            "Продолжить",
+                            Command::Control("resume"),
+                            false,
+                            cx,
+                        ))
+                    })
+                    .child(button(
+                        "cancel",
+                        "Отменить задачу",
+                        Command::Control("cancel"),
+                        false,
+                        cx,
+                    )),
+            );
+        }
         let a = &self.snapshot["activeApproval"];
         if a.is_object() {
             let p = &a["payload"];
@@ -339,7 +1116,30 @@ impl Workspace {
         }
         if artifact(&self.snapshot, "patch").is_some() {
             body = body.child(
-                button("patch", "Копировать патч", Command::CopyPatch, false, cx).flex_shrink_0(),
+                row()
+                    .child(button(
+                        "patch",
+                        "Копировать патч",
+                        Command::CopyPatch,
+                        false,
+                        cx,
+                    ))
+                    .child(button(
+                        "save-patch",
+                        "Сохранить",
+                        Command::SavePatch,
+                        false,
+                        cx,
+                    ))
+                    .when(r["outcome"] == "tests_passed", |el| {
+                        el.child(button(
+                            "apply",
+                            "Применить в копии",
+                            Command::Control("apply"),
+                            false,
+                            cx,
+                        ))
+                    }),
             );
         }
         col()
@@ -364,6 +1164,11 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.page {
+            Page::History => self.history(cx),
+            Page::Home => self.home(cx),
+            Page::Catalog => self.catalog(cx),
+            Page::Panel(name) => self.dashboard(name, cx),
+            Page::Shared => self.dashboard("conversation", cx),
             Page::Chat => self.chat(cx),
             Page::Key => self.settings(cx),
             Page::Agents => self.agents(cx),

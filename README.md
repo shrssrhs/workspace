@@ -21,7 +21,11 @@ cargo test --locked --manifest-path native/rust/Cargo.toml
 
 Open **Workspace Native** from Start. The installer copies a development build to `%LOCALAPPDATA%\WorkspaceNative`. Close the app before reinstalling. The UI is in Russian. In **OpenRouter**, enter a dedicated key and select **Проверить и подключить**. The default model is `openrouter/free`. Confirm each send with a second click or Ctrl+Enter; it includes prior messages in that chat. Stop cancels the client request, not charges already incurred.
 
-The optional **Агенты** panel uses the separate local service below (`openrouter.cmd`, port 8788). Start the built-in demo, refresh its status, review the command, approve once or deny, then refresh for the diff and patch. Model comparison, machine management, rentals and expenses remain in the web client.
+Select **Модели** or the model button above a chat. The searchable list comes from OpenRouter's public `/models` endpoint, without sending your key. Filter by Free, Vision or favorites. Actual access depends on provider restrictions and your account. **Сравнить** sends the same context to up to three models sequentially. Choose an alternative answer to change the context for the next message. Images are sent with the current request only. Local chat search, archives and branches use protected history; favorite model IDs are separate non-secret preferences.
+
+For the dashboard, shared chat copies, tasks, devices, server expenses, sessions and notifications, run `openrouter.cmd` or **Workspace Phone**. **Агенты** can run the offline demo or use the current model with a separate web credential and explicit consent. Refresh to review the test command, approve or deny, then inspect and save the patch. Rentals are disabled in OpenRouter mode. The web app retains the full billing and rental controls.
+
+**Phone test:** keep **Workspace Phone** running. With Tailscale connected, use its QR code (HTTPS port **9443**), reload the page, and open **Models → New chat → model name ▾**. Search and compare selections work without a key. Sending through the web client requires its own connection. To transfer an existing private Windows conversation, confirm **На телефон** twice, then refresh **Models → Chats** on the phone. This creates a separate readable server copy of the selected text history, without images or keys. **Общие чаты** can copy the latest completed text branch back to Windows. Edits do not propagate automatically.
 
 ## Quick start
 

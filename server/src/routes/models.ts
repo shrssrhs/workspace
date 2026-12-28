@@ -11,6 +11,7 @@ import {
   CATALOG_SOURCE,
   CATALOG_UPDATED_AT,
   CLOUD_MODELS,
+  refreshRouter, routerStatus,
   PROVIDERS,
   cloudModelDescriptor,
   discoverLocal,
@@ -157,6 +158,9 @@ function deviceLocalRuntimes(accountId: string): LocalRuntimeStatus[] {
 export async function registerModelRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/models', async (req) => {
     const auth = requireAuth(req);
+    const force = (req.query as { refresh?: string }).refresh === '1';
+    if (force) rateLimit(`refresh:${auth.account.id}`, 10, 60_000);
+    await refreshRouter(force);
     const account = auth.account;
     const ownKeys = providerKeyRows(account.id);
     const availableBalance = Math.max(0, account.balance_micros);
@@ -198,7 +202,7 @@ export async function registerModelRoutes(app: FastifyInstance): Promise<void> {
       deviceLocal,
       favorites,
       updatedAt: new Date().toISOString(),
-      catalog: { updatedAt: CATALOG_UPDATED_AT, source: CATALOG_SOURCE },
+      catalog: config.openrouterOnly ? { ...routerStatus(), source: 'OpenRouter' } : { updatedAt: CATALOG_UPDATED_AT, source: CATALOG_SOURCE },
       providers: PROVIDERS.map((p) => ({
         id: p.id,
         label: p.label,

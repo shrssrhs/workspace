@@ -62,7 +62,7 @@ export async function strategy(row: RunRow, source: string) {
       ? modelCostMicros(usage!, {
           inputPerMillionMicros: p.inputPerMillionMicros!,
           outputPerMillionMicros: p.outputPerMillionMicros!,
-        })
+        }) + (p.requestMicros ?? 0)
       : 0;
     const now = nowIso();
     run(

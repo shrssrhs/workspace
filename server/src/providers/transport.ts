@@ -3,7 +3,7 @@ import { config } from '../config.ts';
 // In adapter mode the network branch is unreachable, even for a missing fixture.
 export function request(url: string, init?: RequestInit): Promise<Response> {
   if (!config.testAdapters) {
-    if (config.openrouterOnly && !['https://openrouter.ai/api/v1/key', 'https://openrouter.ai/api/v1/chat/completions'].includes(url))
+    if (config.openrouterOnly && !['https://openrouter.ai/api/v1/models', 'https://openrouter.ai/api/v1/key', 'https://openrouter.ai/api/v1/chat/completions'].includes(url))
       throw Error('Only OpenRouter is enabled');
     return fetch(url, { ...init, redirect: 'error' });
   }

@@ -90,16 +90,53 @@ pub fn remove_key() -> Result<()> {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Message {
+    #[serde(default)]
+    pub alternative: bool,
     pub user: bool,
     pub text: String,
     pub complete: bool,
     pub label: String,
 }
 
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Chat {
-    pub model: usize,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(deserialize_with = "model_id")]
+    pub model: String,
     pub messages: Vec<Message>,
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Self {
+            archived: false,
+            model: "openrouter/free".into(),
+            messages: vec![],
+        }
+    }
+}
+
+// Decode 0.1 histories by their original index, never by the live catalog order.
+fn model_id<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Id(String),
+        Legacy(usize),
+    }
+    Ok(match Saved::deserialize(d)? {
+        Saved::Id(id) => id,
+        Saved::Legacy(i) => [
+            "openrouter/free",
+            "openai/gpt-4.1-mini",
+            "meta-llama/llama-3.3-70b-instruct",
+            "mistralai/mistral-small-3.2-24b-instruct",
+        ]
+        .get(i)
+        .unwrap_or(&"unknown")
+        .to_string(),
+    })
 }
 
 impl Chat {
@@ -172,6 +209,20 @@ fn protect(data: &mut [u8], encrypt: bool) -> Result<Zeroizing<Vec<u8>>> {
     }
 }
 
+pub fn favorites() -> Vec<String> {
+    path()
+        .ok()
+        .and_then(|p| fs::read(p.with_file_name("favorites.json")).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+pub fn store_favorites(ids: &[String]) -> Result<()> {
+    fs::write(
+        path()?.with_file_name("favorites.json"),
+        serde_json::to_vec(ids).map_err(|_| FILE_ERROR)?,
+    )
+    .map_err(|_| FILE_ERROR)
+}
 pub fn load() -> Result<Vec<Chat>> {
     let file = path()?;
     if !file.try_exists().map_err(|_| FILE_ERROR)? {

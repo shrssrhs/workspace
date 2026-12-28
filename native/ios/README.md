@@ -8,7 +8,7 @@ SwiftUI client for iOS 17+. No WebView, external packages, or bundled secrets. T
 2. In Xcode Settings → Accounts, sign in with your Apple ID. Select the Workspace target → Signing & Capabilities → Team. Use your personal team and change the bundle ID if required.
 3. Connect and trust the iPhone, enable Developer Mode if prompted, select the phone as the destination and press **Cmd+R**.
 4. Open **Настройки**, enter a personal [OpenRouter key](https://openrouter.ai/settings/keys) and tap **Подключить**. This checks `/api/v1/key` without sending a prompt.
-5. Open **Чаты → Новый чат**. The default is OpenRouter Free. Other models can incur charges.
+5. Open **Чаты → Новый чат**. Tap the model title to search OpenRouter's public catalog, filter free routes, or pull to refresh. The default is OpenRouter Free. Other models can incur charges.
 
 The app stores the key in the device-only Keychain and local history in a protected file excluded from backup. Sending a message shares the selected chat's text history with OpenRouter and its model provider. Interrupted replies are excluded from subsequent prompts.
 

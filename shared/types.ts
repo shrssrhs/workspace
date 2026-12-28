@@ -41,6 +41,8 @@ export interface AccountDTO {
 }
 
 export interface ModelPricing {
+  requestMicros?: number;
+  freeRoute?: boolean;
   inputPerMillionMicros: number | null;
   outputPerMillionMicros: number | null;
   source: string;

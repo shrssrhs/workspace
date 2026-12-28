@@ -646,6 +646,15 @@ summary::-webkit-details-marker {
 .composer select {
   flex: 1;
 }
+.model-trigger { flex: 1 1 150px; min-width: 0; justify-content: space-between; }
+.model-trigger span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.modal:has(.picker-results) { width: min(580px, 96vw); max-height: 88dvh; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+.picker-results { min-height: 0; overflow-y: auto; overscroll-behavior: contain; flex: 1 1 54dvh; }
+.picker-results button { display: grid; text-align: left; width: 100%; justify-content: stretch; gap: 4px; padding: 12px; border: 0; background: transparent; }
+.picker-results :is(b,small) { overflow-wrap: anywhere; white-space: normal; }
+.picker-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.picker-filters [aria-pressed=true], .picker-results [aria-pressed=true], .picker-results button:hover { background: #ffffff18; }
+.modal:has(.picker-results) input { font-size: 16px; }
 body:has(.mini) .composer {
   position: static;
 }
