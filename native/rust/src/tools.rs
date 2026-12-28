@@ -58,6 +58,11 @@ pub fn definitions(edit: bool, tests: bool) -> Value {
         "Read a project file starting at a 1-based line number (string).",
         &["path", "line"],
     );
+    add(
+        "create",
+        "Propose one new UTF-8 text or source file such as src/main.js. Missing parent directories are created on approval. Never overwrites. Only create files when asked.",
+        &["path", "content"],
+    );
     if edit {
         add(
             "replace",
@@ -240,11 +245,9 @@ impl Project {
         if root.parent().is_none() || root.to_string_lossy().starts_with(r"\\?\UNC\") {
             return Err(BLOCKED);
         }
+        fs::read_dir(&root).map_err(|_| BLOCKED)?;
         let mut files = BTreeMap::new();
         scan(&root, &root, &mut files, &mut 12000, 0);
-        if files.is_empty() {
-            return Err("В проекте нет доступных текстовых файлов.");
-        }
         Ok(Self {
             root,
             files,
@@ -261,6 +264,58 @@ impl Project {
         }
         if path.canonicalize().map_err(|_| BLOCKED)? != *path {
             return Err(BLOCKED);
+        }
+        Ok(path)
+    }
+    fn new_path(&self, key: &str, approved: bool) -> Result<PathBuf> {
+        let parts = key.split('/').collect::<Vec<_>>();
+        if key.len() > 240 || parts.len() > 13 || !text_file(Path::new(key)) {
+            return Err(BLOCKED);
+        }
+        for name in &parts {
+            if !safe_name(name)
+                || name.trim() != *name
+                || !name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "._- ".contains(c))
+            {
+                return Err(BLOCKED);
+            }
+            let stem = name
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_uppercase();
+            if matches!(stem.as_str(), "NUL" | "AUX" | "CON" | "PRN")
+                || ["COM", "LPT"].iter().any(|prefix| {
+                    stem.strip_prefix(prefix)
+                        .is_some_and(|s| s.chars().count() == 1 && s.chars().all(char::is_numeric))
+                })
+            {
+                return Err(BLOCKED);
+            }
+        }
+        plain(&self.root)?;
+        if self.root.canonicalize().map_err(|_| BLOCKED)? != self.root {
+            return Err(BLOCKED);
+        }
+        let mut path = self.root.clone();
+        for name in &parts[..parts.len() - 1] {
+            path.push(name);
+            if !path.try_exists().map_err(|_| BLOCKED)? {
+                if !approved {
+                    continue;
+                }
+                fs::create_dir(&path).map_err(|_| BLOCKED)?;
+            }
+            if !plain(&path)?.is_dir() || path.canonicalize().map_err(|_| BLOCKED)? != path {
+                return Err(BLOCKED);
+            }
+        }
+        path.push(parts.last().ok_or(BLOCKED)?);
+        if fs::symlink_metadata(&path).is_ok() {
+            return Err("Файл уже существует. Создание отменено.");
         }
         Ok(path)
     }
@@ -349,6 +404,33 @@ impl Project {
     pub async fn call(&mut self, name: &str, args: &Value, tx: &Sender<Event>) -> Result<String> {
         let key = args["path"].as_str().unwrap_or("");
         let (title, output) = match name {
+            "create" => {
+                self.new_path(key, false)?;
+                let content = args["content"].as_str().ok_or(BLOCKED)?;
+                if content.len() > 24000 || content.contains('\0') || sensitive(content) {
+                    return Err(BLOCKED);
+                }
+                if !review(
+                    tx,
+                    format!("Новый файл · {key}"),
+                    content.to_string(),
+                    "Создать файл",
+                )
+                .await?
+                {
+                    return Ok("User denied creation. Do not retry.".into());
+                }
+                let path = self.new_path(key, true)?;
+                let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or(BLOCKED)?)
+                    .map_err(|_| BLOCKED)?;
+                tmp.write_all(content.as_bytes())
+                    .and_then(|_| tmp.as_file().sync_all())
+                    .map_err(|_| BLOCKED)?;
+                tmp.persist_noclobber(&path).map_err(|_| BLOCKED)?;
+                self.files.insert(key.into(), path);
+                self.seen.insert(key.into(), content.into());
+                return Ok("File created.".into());
+            }
             "files" | "search" => (
                 format!("{name} · {}", args["query"].as_str().unwrap_or("")),
                 self.inspect(name, args)?,
@@ -513,6 +595,42 @@ async fn review(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "current_thread")]
+    async fn empty_folder_allows_model_proposals_without_implicit_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::open(dir.path().into(), false, false).unwrap();
+        assert!(project.files.is_empty());
+        let (tx, rx) = async_channel::bounded(1);
+        for key in [
+            "../file.rs",
+            "sub/../file.rs",
+            "/file.rs",
+            "C:\\file.rs",
+            "NUL.txt",
+            ".env",
+            "file.txt:other.rs",
+            ".git/config.js",
+            "sub/COM1/foo.txt",
+        ] {
+            assert!(project.new_path(key, false).is_err());
+        }
+        let args = json!({"path":"src/bin/main.rs","content":"fn main() {}"});
+        for allow in [false, true] {
+            let (result, _) = tokio::join!(project.call("create", &args, &tx), async {
+                let Event::Review(r) = rx.recv().await.unwrap() else {
+                    panic!()
+                };
+                assert_eq!(r.preview, "fn main() {}");
+                assert!(!dir.path().join("src").exists());
+                r.reply.send(allow).await.unwrap();
+            });
+            result.unwrap();
+            assert_eq!(dir.path().join("src/bin/main.rs").exists(), allow);
+        }
+        assert_eq!(project.read("src/bin/main.rs").unwrap(), "fn main() {}");
+        assert!(project.new_path("src/bin/main.rs", false).is_err());
+        assert!(project.changed("src/bin/main.rs", "main", "other").is_err());
+    }
     #[test]
     fn restrict_paths_and_refuse_stale_edits() {
         let dir = tempfile::tempdir().unwrap();

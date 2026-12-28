@@ -23,11 +23,15 @@ Open **Workspace Native** from Start. The installer copies a development build t
 
 Select **Модели** or the model button in the composer. The searchable list comes from OpenRouter's public `/models` endpoint, without sending your key. Filter by Free, Vision, Tools or favorites. Actual access depends on provider restrictions and your account. **Сравнить** sends the same context to up to three models sequentially. Choose an alternative answer to change the context for the next message. Local chat search, archives and branches use protected history; favorite model IDs are separate non-secret preferences.
 
-### Chat modes in Windows 0.3
+### Chat modes in Windows 0.3.1
 
 - **Chat**: attach up to three images, UTF-8 text/code files or PDFs (6 MB total, 100 KB per text file). Attachments go to each selected provider for this turn only. PDF parsing may incur separate charges.
 - **Research**: enables OpenRouter's web search and page retrieval tools, with up to two calls each. The model decides whether to invoke them. Search and fetched content may cost extra even for Free models. The web/phone composer also supports Research with one OpenRouter model and a personal server-side key. Token estimates do not include all tool charges.
-- **Agent**: choose a trusted project folder and a model marked **Tools**. Ask, for example, “Find the search implementation and explain how it handles spaces.” Each transfer of a file excerpt or search result requires your approval. Enable **Правки** to review exact replacements in existing files, or **Node** to approve individual `.test.js` and `.test.mjs` runs. Select the folder before enabling these options. The installer copies the Node runtime if the web launcher has already been installed. No general-purpose shell. The agent can make up to eight model requests and ten tool calls per turn. Stopping does not reverse approved edits.
+- **Agent**: choose a trusted project folder and a model marked **Tools**. Ask, for example, “Find the search implementation and explain how it handles spaces.” Each transfer of a file excerpt or search result requires your approval. Enable **Правки** to review exact replacements in existing files, or **Node** to approve individual `.test.js` and `.test.mjs` runs. Select the folder before enabling these options. The installer copies the Node runtime if the web launcher has already been installed. No general-purpose shell. The agent can make up to eight model requests (up to 8192 output tokens each) and ten tool calls per turn. Stopping does not reverse approved edits.
+
+To start in an empty folder, select **Agent → Папка проекта** and describe the project. The model can propose new text files and nested folders without enabling edits to existing files. Review each relative path and its contents before allowing creation. Missing parent directories are created only after approval. The create tool never overwrites existing files.
+
+If a reply stops early, its card keeps a short reason instead of generic text, including provider errors, token limits and malformed tool calls. **Восстановить запрос** copies the original prompt back into the composer without sending it. Check the mode, model and project folder before resending; attachments must be added again.
 
 For one pending approval, click **На телефон** twice in the review screen, then open **Agents** on the phone. This shares that preview and decision with other sessions of your local account for up to 90 seconds. If the request expires, decide on the PC. The phone cannot initiate desktop tool calls.
 

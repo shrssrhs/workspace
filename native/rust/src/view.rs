@@ -1057,7 +1057,9 @@ impl Workspace {
                 .child(note(match self.mode {
                     Mode::Chat => "Текст, код, изображения и PDF",
                     Mode::Research => "Поиск и чтение страниц через OpenRouter · возможна оплата",
-                    Mode::Agent => "Чтение и поиск · вы решаете, какие данные передать модели",
+                    Mode::Agent => {
+                        "Новые файлы — с подтверждением · «Правки» — для изменения существующих"
+                    }
                 }));
         }
         for (i, m) in chat.messages.iter().enumerate() {
@@ -1079,23 +1081,50 @@ impl Workspace {
                                 .h(px(27.)),
                             )
                         })
-                        .child(
-                            button(("copy", i), "Копировать", Command::Copy(i), false, cx)
-                                .h(px(27.)),
-                        ),
+                        .when(!m.text.is_empty(), |el| {
+                            el.child(
+                                button(("copy", i), "Копировать", Command::Copy(i), false, cx)
+                                    .h(px(27.)),
+                            )
+                        }),
                 )
-                .child(
-                    div()
-                        .line_height(px(23.))
-                        .whitespace_normal()
-                        .child(m.text.clone()),
-                );
+                .when(!m.text.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .line_height(px(23.))
+                            .whitespace_normal()
+                            .child(m.text.clone()),
+                    )
+                });
             if !m.complete {
-                message = message.child(note(if self.streaming && i + 1 == chat.messages.len() {
-                    "Получаю ответ…"
+                message = message.child(if self.streaming && i + 1 == chat.messages.len() {
+                    note("Получаю ответ…")
                 } else {
-                    "Ответ прерван"
-                }));
+                    let can_retry = !self.streaming
+                        && !m.alternative
+                        && chat.messages[..i].iter().any(|message| message.user);
+                    row()
+                        .child(
+                            note(m.failure.clone().unwrap_or_else(|| {
+                                "Ответ не завершён. Причина не сохранилась.".into()
+                            }))
+                            .whitespace_normal()
+                            .text_color(rgb(0xf2c688))
+                            .flex_1(),
+                        )
+                        .when(can_retry, |el| {
+                            el.child(
+                                button(
+                                    ("retry", i),
+                                    "Восстановить запрос",
+                                    Command::Retry(i),
+                                    false,
+                                    cx,
+                                )
+                                .h(px(27.)),
+                            )
+                        })
+                });
             }
             if m.alternative && m.complete {
                 message = message.child(button(

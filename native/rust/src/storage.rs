@@ -90,6 +90,8 @@ pub fn remove_key() -> Result<()> {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Message {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     #[serde(default)]
     pub alternative: bool,
     pub user: bool,

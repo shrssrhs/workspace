@@ -81,6 +81,7 @@ enum Command {
     Send,
     Stop,
     Copy(usize),
+    Retry(usize),
     Delete,
     Back,
     CopyPatch,
@@ -164,7 +165,12 @@ impl Workspace {
                 .placeholder("Сообщение для модели…")
         });
         cx.subscribe(&draft, |this: &mut Self, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) && this.pending == Some(Command::Send) {
+            if matches!(event, InputEvent::Change)
+                && matches!(
+                    this.pending,
+                    Some(Command::Send | Command::Retry(_) | Command::Branch(_))
+                )
+            {
                 this.pending = None;
                 this.status.clear();
                 cx.notify();
@@ -298,6 +304,7 @@ impl Workspace {
                         this.event(event);
                         if last && let Some(chat) = this.queue.pop() {
                             this.chats[this.active].messages.push(Message {
+                                failure: None,
                                 user: false,
                                 alternative: true,
                                 text: String::new(),
@@ -403,6 +410,14 @@ impl Workspace {
         }
         if self.streaming {
             if !self.status.is_empty() {
+                if let Some(message) = self.chats[self.active]
+                    .messages
+                    .last_mut()
+                    .filter(|m| !m.user && !m.complete)
+                {
+                    message.failure = Some(std::mem::take(&mut self.status));
+                    self.scroll.scroll_to_bottom();
+                }
                 self.queue.clear();
             }
             self.streaming = false;
@@ -486,6 +501,10 @@ impl Workspace {
             Command::Review(_) | Command::Relay => unreachable!(),
             Command::Mode(mode) => {
                 self.page = Page::Chat;
+                if self.mode == mode {
+                    cx.notify();
+                    return;
+                }
                 self.mode = mode;
                 self.activity.clear();
                 self.edits = false;
@@ -509,6 +528,7 @@ impl Workspace {
                         let _ = this.update(cx, |this, cx| {
                             if this.mode == Mode::Agent && !this.streaming {
                                 this.folder = paths.pop();
+                                this.status.clear();
                                 this.pending = None;
                                 this.edits = false;
                                 this.tests = false;
@@ -683,6 +703,7 @@ impl Workspace {
                         }
                         let user = m["role"] == "user";
                         chat.messages.push(Message {
+                            failure: None,
                             user,
                             text: field(m, "content"),
                             label: if user {
@@ -893,6 +914,54 @@ impl Workspace {
             Command::Copy(i) => cx.write_to_clipboard(ClipboardItem::new_string(
                 self.chats[self.active].messages[i].text.clone(),
             )),
+            Command::Retry(i) => {
+                let messages = &self.chats[self.active].messages;
+                let Some(message) = messages
+                    .get(i)
+                    .filter(|m| !m.complete && !m.user && !m.alternative)
+                else {
+                    return;
+                };
+                let Some(j) = messages[..i].iter().rposition(|m| m.user) else {
+                    return;
+                };
+                let prompt = messages[j].text.clone();
+                let with_files = messages[j].label.contains("вложения");
+                let mode = retry_mode(&message.label);
+                if (!self.draft.read(cx).value().is_empty() || !self.images.is_empty())
+                    && !confirmed
+                {
+                    self.pending = Some(cmd);
+                    self.status =
+                        "В черновике уже есть текст. Нажмите ещё раз, чтобы заменить его запросом из чата."
+                            .into();
+                } else {
+                    self.page = Page::Chat;
+                    if self.mode != mode {
+                        self.mode = mode;
+                        self.activity.clear();
+                        self.edits = false;
+                        self.tests = false;
+                        self.folder = None;
+                        if mode != Mode::Chat {
+                            self.compare.clear();
+                        }
+                    }
+                    self.images.clear();
+                    self.draft.update(cx, |input, cx| {
+                        input.set_value(prompt, window, cx);
+                        input.focus(window, cx);
+                    });
+                    self.status = if with_files {
+                        "Запрос восстановлен. Вложения не сохраняются — прикрепите файлы снова."
+                            .into()
+                    } else if mode == Mode::Agent && self.folder.is_none() {
+                        "Запрос восстановлен. Выберите папку проекта и отправьте снова.".into()
+                    } else {
+                        "Запрос восстановлен в поле ввода. Отправка не выполнялась.".into()
+                    };
+                }
+            }
             Command::Send => {
                 let prompt = self.draft.read(cx).value().trim().to_owned();
                 let model = self.chats[self.active].model.clone();
@@ -956,6 +1025,7 @@ impl Workspace {
                         .update(cx, |input, cx| input.set_value("", window, cx));
                     let mut chat = self.chats.remove(self.active);
                     chat.messages.push(Message {
+                        failure: None,
                         alternative: false,
                         user: true,
                         text: prompt,
@@ -995,6 +1065,7 @@ impl Workspace {
                         })
                         .collect();
                     chat.messages.push(Message {
+                        failure: None,
                         alternative: false,
                         user: false,
                         text: String::new(),
@@ -1125,6 +1196,15 @@ fn read_attachments(paths: Vec<std::path::PathBuf>) -> storage::Result<Vec<(Stri
     Ok(images)
 }
 
+fn retry_mode(label: &str) -> Mode {
+    if label.starts_with("Agent · ") {
+        Mode::Agent
+    } else if label.starts_with("Research · ") {
+        Mode::Research
+    } else {
+        Mode::Chat
+    }
+}
 fn field(v: &Value, name: &str) -> String {
     v[name].as_str().unwrap_or("—").to_owned()
 }
@@ -1134,6 +1214,17 @@ fn artifact<'a>(v: &'a Value, kind: &str) -> Option<&'a str> {
         .iter()
         .find(|a| a["kind"] == kind)?["content"]
         .as_str()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, retry_mode};
+    #[test]
+    fn retry_infers_the_failed_modes_from_labels() {
+        assert!(retry_mode("Agent · org/model") == Mode::Agent);
+        assert!(retry_mode("Research · org/model") == Mode::Research);
+        assert!(retry_mode("org/model") == Mode::Chat);
+    }
 }
 
 fn main() {
